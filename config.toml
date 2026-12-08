@@ -1,0 +1,74 @@
+# ============================================================
+#  RMX Lite - configurazione (valori letti dalla DDJ-FLX6 il 2026-12-08)
+# ============================================================
+# In rekordbox imposta (modalità MULTI, assegnate al MASTER):
+#   FX1: slot1 ECHO    slot2 FILTER   slot3 REVERB
+#   FX2: slot1 SPIRAL  slot2 FLANGER  slot3 REVERB
+# Mappatura porta RMX-Lite (rekordbox_mapping\RMX-Lite.midi.csv):
+#   CC 20/21/22 = livello FX1-1/2/3   CC 23/24/25 = livello FX2-1/2/3
+#   note 40..45 = ON (momentary) degli stessi slot   nota 60 = FX2 Release FX
+
+[input]
+port = "FLX6"
+channel = 5              # Merge FX SINISTRA (la destra è il canale 6 e resta Merge FX originale)
+knob_cc = 8
+knob_lsb_cc = -1
+mode = "relative"        # la rotella è un encoder infinito (1..63 = destra, 65..127 = sinistra)
+relative_step = 0.0025   # sensibilità: più alto = arriva in fondo girando meno
+
+buttons_channel = 5
+scene_next_note = 47     # tasto selezione Merge FX sinistro
+scene_prev_note = -1
+release_note = 46        # tasto ON Merge FX sinistro (in rekordbox fa anche FX1 Release FX)
+
+[output]
+port = "RMX-Lite"
+channel = 1
+
+[behaviour]
+layout = "unipolar"
+deadzone = 0.02
+release_ms = 600
+release_out_note = 60    # -> FX2 Release FX
+
+# ------------------------------------------------------------
+# SCENE: points = curva [posizione_rotella, livello] 0..1
+#        on_note = accende lo slot quando la sua curva sale sopra 0
+# ------------------------------------------------------------
+
+[[scene]]
+name = "1 Echo Build-up (echo -> filtro -> reverb)"
+  [[scene.output]]          # FX1-1 ECHO: entra subito
+  cc = 20
+  points = [[0, 0], [0.3, 0.6], [1, 1]]
+  on_note = 40
+  [[scene.output]]          # FX1-2 FILTER: dalla metà
+  cc = 21
+  points = [[0, 0], [0.5, 0], [1, 0.9]]
+  on_note = 41
+  [[scene.output]]          # FX1-3 REVERB: solo nel finale
+  cc = 22
+  points = [[0, 0], [0.75, 0], [1, 0.8]]
+  on_note = 42
+
+[[scene]]
+name = "2 Spiral Up (spiral + reverb)"
+  [[scene.output]]          # FX2-1 SPIRAL
+  cc = 23
+  points = [[0, 0], [0.1, 0.3], [1, 1]]
+  on_note = 43
+  [[scene.output]]          # FX2-3 REVERB
+  cc = 25
+  points = [[0, 0], [0.4, 0], [1, 0.9]]
+  on_note = 45
+
+[[scene]]
+name = "3 Jet Sweep (flanger + filtro)"
+  [[scene.output]]          # FX2-2 FLANGER
+  cc = 24
+  points = [[0, 0], [1, 1]]
+  on_note = 44
+  [[scene.output]]          # FX1-2 FILTER
+  cc = 21
+  points = [[0, 0], [0.3, 0], [1, 0.7]]
+  on_note = 41

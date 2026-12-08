@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.nbi
+*.nbc
+sniff.log
+
+# backup locali delle mappature rekordbox e impostazioni della macchina
+mapping/*.original
+mapping/loopmidi-autostart.txt
+
+# script/backup per l'aggiornamento di Windows (non fanno parte del progetto)
+upgrade/

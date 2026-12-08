@@ -1,0 +1,15 @@
+@file,1,RMX-Lite
+#name,function,type,input,deck1,deck2,deck3,deck4,output,deck1,deck2,deck3,deck4,option,comment
+FX1-1,,KnobSlider,B014,,,,,,,,,,,RMX Lite FX1-1 level
+FX1-2,,KnobSlider,B015,,,,,,,,,,,RMX Lite FX1-2 level
+FX1-3,,KnobSlider,B016,,,,,,,,,,,RMX Lite FX1-3 level
+FX2-1,,KnobSlider,B017,,,,,,,,,,,RMX Lite FX2-1 level
+FX2-2,,KnobSlider,B018,,,,,,,,,,,RMX Lite FX2-2 level
+FX2-3,,KnobSlider,B019,,,,,,,,,,,RMX Lite FX2-3 level
+FX1-1OnMomentary,,Button,9028,,,,,,,,,,,RMX Lite FX1-1 on
+FX1-2OnMomentary,,Button,9029,,,,,,,,,,,RMX Lite FX1-2 on
+FX1-3OnMomentary,,Button,902A,,,,,,,,,,,RMX Lite FX1-3 on
+FX2-1OnMomentary,,Button,902B,,,,,,,,,,,RMX Lite FX2-1 on
+FX2-2OnMomentary,,Button,902C,,,,,,,,,,,RMX Lite FX2-2 on
+FX2-3OnMomentary,,Button,902D,,,,,,,,,,,RMX Lite FX2-3 on
+FX2ReleaseFXOn,,Button,903C,,,,,,,,,,,RMX Lite release FX2

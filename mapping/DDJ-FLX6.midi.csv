@@ -1,0 +1,5 @@
+@file,1,DDJ-FLX6
+#name,function,type,input,deck1,deck2,deck3,deck4,output,deck1,deck2,deck3,deck4,option,comment
+# RMX Lite: tasto ON del Merge FX SINISTRO -> FX1 Release FX (cosi il Merge FX sinistro non si attiva piu;
+# la rotella sinistra la gestisce rmx_lite.py). Lato destro invariato.
+FX1ReleaseFXOn,MFX1On,Button,942E,,,,,,,,,,,RMX Lite release FX1

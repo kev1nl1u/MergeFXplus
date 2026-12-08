@@ -1,0 +1,4 @@
+@file,1,RMX-Lite
+#name,function,type,input,deck1,deck2,deck3,deck4,output,deck1,deck2,deck3,deck4,option,comment
+FX1AdjustTime,,Rotary,B01E,,,,,,,,,,,Time Knob FX1 time
+FX2AdjustTime,,Rotary,B01F,,,,,,,,,,,Time Knob FX2 time
