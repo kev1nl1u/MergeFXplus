@@ -13,22 +13,23 @@ import numpy as np
 from numba import njit
 
 # ---------------- ECHO: parametri del suono ----------------
-FEEDBACK = 0.82                  # risonanza dell'echo (0..0.95; oltre fischia)
-WET_GAIN = 3.2                   # volume dell'eco a LEVEL 100% (alza/abbassa se troppo debole/forte)
-DRY_DUCK = 0.85                  # a LEVEL 100% il suono originale scende del 85% (stile LEVEL/DEPTH DJM)
-DAMP_HZ = 6000                   # smorzamento coda: più basso = ripetizioni più scure/morbide
+# Misurati sul DJ mix di Martin Garrix (IDEM, RAI 2023), dove fa il build-up "1 ms" su un DJM: ECHO a 1/16
+# (29 ms), poi TIME tutto a sinistra (1 ms) fino al drop. Lo stesso eco a 29 ms e a 1 ms: l'originale resta,
+# le ripetizioni si sommano (pettine uguale fino a 20 kHz, nessuno smorzamento), feedback 0,6-0,7.
+FEEDBACK = 0.67                  # ogni ripetizione al 67% della precedente (più alto = più "robotico"; oltre 0,95 fischia)
+WET_MAX = 1.0                    # LEVEL/DEPTH 100%: prima ripetizione forte quanto l'originale (Garrix sta tra 20 e 50%)
+DAMP_HZ = 0                      # smorzamento delle ripetizioni: 0 = nessuno, come il DJM (es. 6000 = più scure/morbide)
 GLIDE_MS = 40                    # quanto "scivola" il time quando lo cambi (0 = scatto secco)
 WET_LOWCUT_HZ = 150              # taglia i bassi dell'eco sotto questa frequenza: niente rimbombo
-LOUDNESS_MATCH = True            # volume costante: alzando il level il volume totale non sale
+LOUDNESS_MATCH = True            # time corti: volume costante (il pettine alzerebbe il volume e il limiter lavorerebbe)
 RELEASE_RT60_S = 2.0             # release REVERB: durata della coda del riverbero (secondi)
 RELEASE_GAIN = 1.0               # release REVERB: volume del riverbero
 RELEASE_FEED_MS = 150            # release REVERB: per quanto l'eco continua a "entrare" nel riverbero
 
 # ---------------- ECHO / DELAY come sui DJM ----------------
 BEATS = (1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1.0, 2.0, 4.0, 8.0, 16.0)   # tasti BEAT dei DJM (tasto SELEZIONE)
-LONG_FROM_MS, LONG_FULL_MS = 20, 60   # da 20 a 60 ms l'eco passa dal suono da build-up a quello "a beat"...
-LONG_DRY_DUCK = 0.3              # ...dove a LEVEL/DEPTH 100% l'originale scende solo del 30%...
-LONG_WET = 0.7                   # ...la prima ripetizione è al 70% e il volume non viene compensato (la coda resta)
+LONG_FROM_MS, LONG_FULL_MS = 20, 60   # da 20 a 60 ms il volume costante sfuma: l'eco "a beat" non viene compensato
+LONG_HEADROOM = 0.3              # (la coda resta quando la musica si ferma), ma a LEVEL/DEPTH 100% tutto scende del 30%
 FADE_MS = 10                     # ON/OFF senza click: l'effetto entra ed esce in 10 ms
 WARM_MS = 150                    # dopo l'ON il volume costante si adatta in fretta (niente picco), poi torna lento
 FX_FREQ_HZ = (250, 2500)         # FX FREQUENCY (come il DJM-A9): confini delle bande LOW / MID / HI
@@ -49,7 +50,7 @@ DUB_GLIDE_MS = 120               # cambiando il time le ripetizioni scivolano di
 
 @njit(cache=True, fastmath=True, nogil=True)
 def echo_kernel(x, buf, st, target, fb, glide, damp, hp, hz):
-    """Echo con delay frazionario che scivola, coda smorzata e taglio bassi sull'uscita.  x: (n, 2) -> wet (n, 2).
+    """Echo con delay frazionario che scivola, coda smorzata (damp < 1) e taglio bassi sull'uscita.  x: (n, 2) -> wet (n, 2).
     st = [indice scrittura, delay attuale (campioni), lp sx, lp dx]   hp = biquad (b0, b1, b2, a1, a2), hz = suo stato"""
     n = x.shape[0]
     mask = buf.shape[1] - 1
@@ -326,6 +327,7 @@ class Effect:
     time_default = 1.0
     beats = BEATS                # valori del tasto SELEZIONE (frazioni di beat, come BEAT ◀▶); None = preset
     beat_default = None          # BEAT all'avvio (indice in beats; None = time_default in ms)
+    min_time_step = False        # BEAT ◀ dal BEAT più corto: TIME al minimo (tasto in più sullo schermo, prima dei BEAT)
     time_presets = ()            # tasto SELEZIONE per gli effetti senza beat
     releases = ("cut",)          # cosa succede allo spegnimento (il primo è il default)
     on_mode = "toggle"           # "toggle": ON accende e spegne; "send": tocco = accesa/spenta, tenuto = finché premi
@@ -353,7 +355,7 @@ class Effect:
         if short:
             return f"{cls.name}:  rotella = {cls.level_short}  ·  SHIFT = {cls.time_label}  ·  {cls.on_legend}"
         return (f"{cls.name}:  rotella = {cls.level_short}  ·  SHIFT+rotella = {cls.time_label}  ·  "
-                f"selezione = {'BEAT' if cls.beats else 'preset'}  ·  {cls.on_legend}")
+                f"selezione = {'BEAT' if cls.beats else 'preset'} ▶ (SHIFT ◀)  ·  {cls.on_legend}")
 
     @classmethod
     def fmt_level(cls, v):
@@ -390,13 +392,15 @@ class Effect:
 
 class Echo(Effect):
     """ECHO dei DJM (Beat FX): ripetizioni che si attenuano, TIME 1-4000 ms o BEAT 1/16-16, LEVEL/DEPTH = quanto eco.
-    Sotto i 20 ms (1 ms = suono metallico dei build-up) tiene il suono da build-up: originale che si abbassa e volume
-    costante; delay frazionario con glide, coda smorzata, taglio bassi, release con riverbero."""
+    Come sul DJM (misurato, vedi FEEDBACK) l'originale resta e le ripetizioni si sommano, a 1 ms (pettine metallico
+    dei build-up) come a beat; a time corti volume costante. Delay frazionario con glide, taglio bassi, release con
+    riverbero."""
     name = "ECHO"
-    hint = "ECHO (Beat FX dei DJM): TIME da 1 ms (rekordbox da 10) a 4000 ms o a BEAT; SHIFT+rotella a sinistra = 1 ms"
+    hint = "ECHO (Beat FX dei DJM): TIME da 1 ms (rekordbox da 10) a 4000 ms o a BEAT; SHIFT+selezione da 1/16 = 1 ms"
     releases = ("reverb", "cut")
     bands = True
-    feedback, dry_duck, wet_level = FEEDBACK, DRY_DUCK, WET_GAIN
+    min_time_step = True         # BEAT ◀ da 1/16 = 1 ms (il build-up di Garrix: 1/16 e poi 1 ms di colpo)
+    feedback, wet_max = FEEDBACK, WET_MAX
 
     def __init__(self, sr):
         super().__init__(sr)
@@ -405,9 +409,8 @@ class Echo(Effect):
         self.st = np.zeros(4)
         self.hp, self.hz = highpass(WET_LOWCUT_HZ, sr), np.zeros((2, 2))
         self.glide = 1 - np.exp(-1000 / (GLIDE_MS * sr)) if GLIDE_MS > 0 else 1.0
-        self.damp = 1 - np.exp(-2 * np.pi * DAMP_HZ / sr)
-        self.wet_gain = self.wet_level * np.sqrt(1 - self.feedback ** 2)   # volume indipendente dalla risonanza
-        self.wet_g = self.wet_gain          # quello in uso (cambia sopra LONG_FROM_MS)
+        self.damp = 1 - np.exp(-2 * np.pi * DAMP_HZ / sr) if DAMP_HZ > 0 else 1.0   # 1 = nessuno smorzamento
+        self.wet_g = self.wet_max           # volume delle ripetizioni a LEVEL/DEPTH 100% (in uso: scende a time lunghi)
         self.e_in = self.e_out = 1e-6       # energie medie (per il volume costante)
         self.gain = 1.0
         self.reverb = Reverb(sr, RELEASE_RT60_S)
@@ -456,12 +459,13 @@ class Echo(Effect):
         self.m = min(1.0, m0 + n * self.fade) if on else max(0.0, m0 - n * self.fade)
         lv = self.run if self.m > 0 or m0 > 0 else 0.0
         if lv > 0:
-            # Come il LEVEL/DEPTH dei DJM: salendo, l'eco prende il sopravvento e l'originale si abbassa.
-            # w: 0 = suono da build-up (time corti), 1 = eco "a beat" (time lunghi), in mezzo una via di mezzo.
+            # Come il LEVEL/DEPTH dei DJM: l'originale resta pieno e le ripetizioni salgono (100% = forti quanto lui).
+            # w: 0 = time corti (pettine: volume costante), 1 = eco "a beat" (niente compensazione, se no la coda si
+            # abbassa: a LEVEL/DEPTH alto tutto scende un po' per fare spazio alle ripetizioni), in mezzo una via di mezzo.
             w = min(1.0, max(0.0, (t - LONG_FROM_MS) / (LONG_FULL_MS - LONG_FROM_MS)))
-            duck = self.dry_duck + (LONG_DRY_DUCK - self.dry_duck) * w
-            self.wet_g = self.wet_gain + (LONG_WET - self.wet_gain) * w
-            out, e_x, e_out = mix_kernel(xs, wet, 1 - duck * lv, lv * self.wet_g)
+            h = 1.0 - LONG_HEADROOM * lv * w
+            self.wet_g = h * self.wet_max
+            out, e_x, e_out = mix_kernel(xs, wet, h, lv * self.wet_g)
             if LOUDNESS_MATCH:
                 # Volume costante: confronta l'energia media (≈0,3 s) con e senza effetto e compensa (solo in giù).
                 fast = self.warm > 0                # subito dopo l'ON: medie corte, niente picco di volume
@@ -504,7 +508,7 @@ class Delay(Echo):
     all'originale, dà il suono "a pettine" (vuoto, metallico) che scivola cambiando il time."""
     name = "DELAY"
     hint = "DELAY (Beat FX dei DJM): una ripetizione sola; a time cortissimi suono a pettine che scivola"
-    feedback, dry_duck, wet_level = 0.0, 0.5, 0.5
+    feedback = 0.0
 
 
 class DubEcho(Effect):

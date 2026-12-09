@@ -60,27 +60,45 @@ In alto: spia **REKORDBOX** (aperto / in avvio; clic = aprilo o portalo in primo
 (FLX6 collegata; lampeggia a ogni comando), spia **AUDIO** (uscita e latenza) e scelta dell'**USCITA**.
 In basso: meter IN/OUT, contatori di vuoti/scarti del buffer e una riga con legenda comandi, suggerimenti ed errori.
 
+All'avvio compare subito una **schermata di caricamento** grande come il pannello, nello stesso stile: logo, barra che
+avanza a ogni fase (motore audio, schede audio, effetti) e stato di rekordbox, che si apre insieme. Quando il pannello è
+pronto prende il suo posto senza salti né sfarfallii. Chiudendo la finestra durante il caricamento il programma esce.
+
+**Overlay**: quando Time FX non si vede, perché è ridotto a icona o perché un'altra applicazione in primo piano lo copre
+per almeno metà (per esempio rekordbox a tutto schermo), compare una finestrella sempre in primo piano con **FX 1** e
+**FX 2**: effetto (o X-PAD), BEAT o TIME (o suono e suddivisione),
+barra e valore del LEVEL (o del volume), stato **ON** (rosso; blu mentre suona la coda), più BPM, stato del tempo e le
+4 spie del beat. Non prende il focus: tastiera e mouse restano a rekordbox. Si **trascina** dove vuoi (la posizione
+resta ricordata), **doppio clic** = riapre Time FX, **clic destro** = la nasconde finché non torni su Time FX. Il tasto
+**OVERLAY** in basso nel pannello la accende o spegne (ricordato al prossimo avvio).
+
 ## Modo TIME FX
 
 Effetti allineati ai mixer DJM (manuali DJM-A9 e DJM-V10), calcolati dal programma sul master (le due sezioni sono in
 serie). Si scelgono con i tasti **EFFETTO**; schermo, etichette e manopole cambiano con l'effetto, con i nomi dei DJM.
 Comandi come la sezione Beat FX dei DJM: **rotella = LEVEL/DEPTH**, **SHIFT + rotella = TIME**,
-**tasto selezione = BEAT**, **tasto ON = ON/OFF** (il LEVEL/DEPTH resta dove l'hai lasciato, come la manopola del DJM).
+**tasto selezione = BEAT ▶**, **SHIFT + tasto selezione = BEAT ◀**, **tasto ON = ON/OFF** (il LEVEL/DEPTH resta dove
+l'hai lasciato, come la manopola del DJM).
 
 | Effetto | Sul DJM | Rotella | SHIFT + rotella | Selezione | Tasto ON |
 |---|---|---|---|---|---|
-| **ECHO** | Beat FX ECHO | LEVEL/DEPTH | TIME 1–4000 ms | BEAT 1/16 → 1/8 → 1/4 → 1/2 → 3/4 → 1 → 2 → 4 → 8 → 16 | ON/OFF (spegnendo: REVERB o CUT) |
-| **DELAY** | Beat FX DELAY | LEVEL/DEPTH | TIME 1–4000 ms | BEAT come sopra | ON/OFF (spegnendo: REVERB o CUT) |
-| **DUB ECHO** | Send FX DUB ECHO (V10) | SIZE/FEEDBACK | TIME 10–4000 ms | BEAT come sopra (all'inizio 3/4) | mandata: **tocca** = aperta/chiusa, **tieni** = finché premi |
+| **ECHO** | Beat FX ECHO | LEVEL/DEPTH | TIME 1–4000 ms | BEAT (1 ms) → 1/16 → 1/8 → 1/4 → 1/2 → 3/4 → 1 → 2 → 4 → 8 → 16 | ON/OFF (spegnendo: REVERB o CUT) |
+| **DELAY** | Beat FX DELAY | LEVEL/DEPTH | TIME 1–4000 ms | BEAT come ECHO | ON/OFF (spegnendo: REVERB o CUT) |
+| **DUB ECHO** | Send FX DUB ECHO (V10) | SIZE/FEEDBACK | TIME 10–4000 ms | BEAT 1/16 … 16 (all'inizio 3/4) | mandata: **tocca** = aperta/chiusa, **tieni** = finché premi |
 | **FILTER** | Color FX FILTER | COLOR: destra passa-alto, sinistra passa-basso, centro spento | PARAMETER = risonanza | 20 → 40 → 60 → 80 % | ON/OFF |
 
 - **BEAT**: come i tasti BEAT ◀▶ dei DJM, il TIME è una frazione di beat calcolata dai BPM che il programma ricava
-  dal master (sullo schermo; clic sui BPM = TAP). Girando SHIFT + rotella il TIME diventa libero in ms (il BEAT si spegne),
+  dal master (sullo schermo: clic sui BPM = TAP, rotella del mouse = ±0,1, clic destro = scrivili; vedi sotto, MAN).
+  Girando SHIFT + rotella il TIME diventa libero in ms (il BEAT si spegne),
   come la manopola TIME dei DJM; un BEAT più lungo di 4000 ms si ferma a 4000 (la corsa del TIME dei DJM).
-- **ECHO**: ripetizioni che si attenuano. Sotto i 20 ms tiene il suono "da build-up" (versione definitiva, identica):
-  l'originale si abbassa salendo col LEVEL/DEPTH e il volume resta costante. Sopra i 60 ms è l'eco "a beat" dei DJM:
-  l'originale scende poco e la coda non viene abbassata, così continua quando la musica si ferma (in mezzo, una via di
-  mezzo). Coda smorzata, time che scivola (glide ~40 ms), eco senza bassi.
+  **SHIFT + selezione** torna al BEAT precedente (BEAT ◀); in ECHO e DELAY, da 1/16 va a **1 ms** (la manopola TIME
+  tutta a sinistra) in un colpo solo, e la selezione da 1 ms riporta a 1/16. Sullo schermo c'è anche il tasto **1ms**.
+- **ECHO**: ripetizioni che si attenuano (ognuna al 67% della precedente), tarate sul DJM usato da Martin Garrix nel
+  suo DJ mix (vedi sotto): l'originale resta pieno e le ripetizioni si sommano, salendo col LEVEL/DEPTH (100% = la
+  prima forte quanto l'originale). Nessuno smorzamento: a 1 ms il pettine metallico arriva fino agli alti, come sul DJM.
+  A time corti (fino a 20 ms) il volume resta costante; sopra i 60 ms (eco "a beat") non viene compensato, così la
+  coda continua quando la musica si ferma (a LEVEL/DEPTH alto tutto scende un po' per fare spazio alle ripetizioni).
+  Time che scivola (glide ~40 ms), eco senza bassi.
   Spegnendo: **REVERB** (l'originale torna pieno e l'eco sfuma in un riverbero ~2 s) o **CUT** (esce in 10 ms).
 - **DELAY**: come il DELAY dei DJM, una ripetizione sola. A time cortissimi, mescolata all'originale, dà il suono
   "a pettine" (vuoto, metallico) che scivola girando il time.
@@ -102,15 +120,22 @@ abbassi il fader del canale in rekordbox: Time FX lavora sul master.
 |---|---|
 | Rotella Merge FX | manopola destra / barra sullo schermo (trascina, clic o rotella del mouse) |
 | SHIFT + rotella | manopola sinistra (TIME / PARAMETER) |
-| Tasto selezione Merge FX | tasti BEAT (o preset) sullo schermo |
+| Tasto selezione Merge FX | tasti BEAT (o preset) sullo schermo: il successivo |
+| SHIFT + tasto selezione | il precedente (ECHO/DELAY: da 1/16 a 1 ms, tasto **1ms**) |
 | Tasto ON Merge FX | tasto ON/OFF |
 | — | tasti EFFETTO e RELEASE FX, FX FREQUENCY, TONE (ricordati al prossimo avvio) |
 
 ### Come si fa il build-up "Garrix"
-1. ECHO, TIME **1 ms** (all'avvio; se hai scelto un BEAT: SHIFT + rotella tutta a sinistra).
-2. Tasto **ON**, poi durante il build-up (ultime 8–16 battute) alza la rotella → l'eco risonante prende il sopravvento.
-3. Opzionale: SHIFT + rotella per far "salire/scendere" il tono (il time scivola); FX FREQUENCY senza LOW per tenere la cassa.
-4. Al drop: tasto **ON** → l'originale torna pieno e l'effetto sfuma nel riverbero (RELEASE FX = REVERB).
+Misurato su quattro build-up del suo DJ mix *Martin Garrix Presents IDEM at RAI Amsterdam* (tracce 07, 12, 19, 21):
+fa sempre la stessa mossa, nelle ultime 1–2 battute prima del drop.
+1. ECHO a BEAT **1/16** (sul DJM 29 ms; da 1 ms basta un tocco di selezione), LEVEL/DEPTH ~25–30%, tasto **ON**
+   (0,5–2 s prima del passo 2).
+2. **SHIFT + selezione** → TIME **1 ms** di colpo, come lui (per scendere piano 29 → 28 → 27… → 1, come nel suo 07:
+   SHIFT + rotella a sinistra), e lo tiene 1–3 s, fino al drop.
+3. Mentre sale la tensione può alzare la rotella: nei suoi build-up sta tra il **20 e il 50%** (oltre è più "robotico").
+4. Al drop (nel buco prima del drop) tasto **ON** → spento di colpo: RELEASE FX = **CUT** (con REVERB resta una coda).
+
+Opzionale: FX FREQUENCY senza LOW per non toccare la cassa.
 
 ## Modo X-PAD
 
@@ -126,23 +151,31 @@ Il primo colpo cade sulla suddivisione successiva; un tocco breve fa un colpo so
 |---|---|---|
 | Rotella Merge FX | manopola BEAT / zona del PAD | suddivisione: 16 → 8 → 4 → 2 → 1 → 1/2 → 1/4 → 1/8 → 1/16 → 1/32 di beat |
 | SHIFT + rotella | manopola / barra VOLUME (ROLL: LEVEL/DEPTH) | volume dei colpi; per il ROLL, come il LEVEL/DEPTH dei DJM, quanto copre il pezzo |
-| Tasto selezione Merge FX | tasti SUONO | ROLL → KICK → SNARE → CLAP → HI-HAT |
+| Tasto selezione Merge FX | tasti SUONO | ROLL → KICK → SNARE → CLAP → HI-HAT (SHIFT + selezione: all'indietro) |
 | Tasto ON Merge FX **tenuto** | tasto ON/OFF o PAD tenuti premuti | suona |
 
 **Snare roll da build-up**: SNARE a 1/4, tieni ON e gira la rotella mentre sale la tensione: 1/4 → 1/8 → 1/16 → 1/32, poi lascia sul drop.
 
 **Il tempo** lo trova da solo dal master (energia della cassa): in alto a destra sullo schermo BPM, stato e 4 spie che
-si accendono a tempo con quello che senti.
+si accendono a tempo con quello che senti, contando 1 → 2 → 3 → 4 senza mai tornare indietro (anche quando il tempo
+cambia). Le suddivisioni da 4, 8 e 16 beat partono sulla spia 1 (quelle da 2 sulla 1 o sulla 3) e restano allineate. La spia 1 non è per forza
+l'inizio della battuta del pezzo: il programma non sa dov'è il "primo".
 
 | Stato | Significato |
 |---|---|
 | CERCO... | servono qualche secondo di cassa (dopo l'avvio o un cambio pezzo) |
 | AUTO | agganciato e segue il pezzo (anche se cambi tempo) |
 | TIENE | break senza cassa: resta il tempo di prima, così i roll del build-up restano a tempo |
-| TAP | tempo battuto a mano |
+| TAP | tempo battuto a mano (poi il rilevamento lo affina e torna AUTO) |
+| MAN | BPM scelti a mano: restano quelli finché premi AUTO; il beat (spie, X-PAD) segue ancora il master |
 
 Se sbaglia: **TAP** (batti almeno 3 volte a tempo), **× 2 / ÷ 2** (ha trovato la metà o il doppio),
 **½** (le spie lampeggiano in levare: succede se il basso in levare è più forte della cassa).
+
+**BPM a mano** (MAN), sui BPM dello schermo (X-PAD e TIME FX): **rotella del mouse** = ±0,1 BPM, **clic destro** =
+scrivili (es. 128 o 127,5; vuoto = di nuovo AUTO). Il tasto **AUTO** (fila TEMPO dell'X-PAD) è acceso col rilevamento
+automatico e si spegne in MAN; premuto, torna al rilevamento partendo dai BPM scelti. ×2, ÷2 e ½ funzionano anche in MAN,
+e i BPM a mano restano se l'audio si riavvia.
 Sui pezzi di prova (house/EDM sintetici 90–174 BPM) trova il tempo esatto in 4–6 s e il beat entro ±10 ms.
 
 ## Installazione
@@ -195,13 +228,12 @@ Suono degli effetti, in cima a `fx_effects.py`. ECHO (e DELAY):
 
 | Parametro | Default | Effetto |
 |---|---|---|
-| `FEEDBACK` | 0.82 | risonanza dell'eco (più alto = più "robotico"; oltre 0,95 fischia) |
-| `WET_GAIN` | 3.2 | volume dell'eco a level 100% |
-| `DRY_DUCK` | 0.85 | quanto scende l'originale a level 100% (stile LEVEL/DEPTH DJM) |
-| `DAMP_HZ` | 6000 | smorzamento della coda (più basso = più scuro) |
+| `FEEDBACK` | 0.67 | ogni ripetizione rispetto alla precedente (misurato sul DJM: 0,6–0,7; più alto = più "robotico"; oltre 0,95 fischia) |
+| `WET_MAX` | 1.0 | volume della prima ripetizione a LEVEL/DEPTH 100% (l'originale resta pieno) |
+| `DAMP_HZ` | 0 | smorzamento delle ripetizioni (0 = nessuno, come il DJM; es. 6000 = più scure e morbide) |
 | `GLIDE_MS` | 40 | velocità di scivolamento del time |
 | `WET_LOWCUT_HZ` | 150 | taglio bassi dell'eco |
-| `LOUDNESS_MATCH` | True | volume costante alzando il level |
+| `LOUDNESS_MATCH` | True | volume costante a time corti (fino a `LONG_FROM_MS`) |
 | `RELEASE_RT60_S` | 2.0 | durata della coda del riverbero (RELEASE FX = REVERB) |
 | `RELEASE_GAIN` | 1.0 | volume del riverbero |
 | `RELEASE_FEED_MS` | 150 | per quanto l'eco continua a entrare nel riverbero dopo il tasto ON |
@@ -211,8 +243,8 @@ Comportamento "da DJM" di ECHO e DELAY:
 | Parametro | Default | Effetto |
 |---|---|---|
 | `BEATS` | 1/16 … 16 | valori del tasto selezione (BEAT) |
-| `LONG_FROM_MS` / `LONG_FULL_MS` | 20 / 60 | tra questi time l'eco passa dal suono da build-up all'eco "a beat" |
-| `LONG_DRY_DUCK` / `LONG_WET` | 0.3 / 0.7 | eco a beat a LEVEL/DEPTH 100%: quanto scende l'originale / volume della prima ripetizione |
+| `LONG_FROM_MS` / `LONG_FULL_MS` | 20 / 60 | tra questi time il volume costante sfuma: l'eco "a beat" non viene compensato (la coda resta) |
+| `LONG_HEADROOM` | 0.3 | eco a beat a LEVEL/DEPTH 100%: quanto scende tutto (originale e ripetizioni) per fare spazio |
 | `FADE_MS` | 10 | dissolvenza di ON/OFF e delle bande (niente click) |
 | `WARM_MS` | 150 | dopo l'ON il volume costante si adatta in fretta (niente picco di volume) |
 | `FX_FREQ_HZ` | 250 / 2500 | confini delle bande FX FREQUENCY (crossover Linkwitz-Riley 24 dB/ottava) |
@@ -230,7 +262,7 @@ FILTER e DUB ECHO:
 
 Valori iniziali e intervalli sono nelle classi degli effetti (`level_default`, `time_range`, `time_default`,
 `beat_default`, `time_presets`).
-Colori, in cima a `fx_ui.py`: `THEME = "djm"` (nero e grigi con accento blu come i mixer DJM; rosso per ON/OFF acceso,
+Colori, in `fx_look.py` (valgono per pannello e schermata di avvio): `THEME = "djm"` (nero e grigi con accento blu come i mixer DJM; rosso per ON/OFF acceso,
 verde per spie di stato e meter) oppure `"arancio"` (il tema precedente).
 
 Audio e controller, in cima a `fx_engine.py`:
@@ -321,6 +353,7 @@ da qui la nascita di Time FX. Profilo: `mapping\apply.ps1 -Profile time-knob`.
 | SHIFT + rotella | CC 40 (`B428` / `B528`) |
 | Tasto ON Merge FX | nota 46 (`942E` / `952E`) |
 | Tasto selezione Merge FX | nota 47 (`942F` / `952F`) |
+| SHIFT + tasto selezione | nota 48 (`9430` / `9530`, `MFXnSelectDown` nella mappatura di rekordbox) |
 | Sezione Beat FX 1 / 2 | canale 5 / 6 |
 | Mappature rekordbox | base in `C:\Program Files\rekordbox\<ver>\MidiMappings\`, utente in `%APPDATA%\Pioneer\rekordbox6\MidiMappings\` |
 | Merge FX nella mappatura | tipo `RotaryAsKnob`, opzione `RO` → non riassegnabile |
@@ -352,6 +385,8 @@ da qui la nascita di Time FX. Profilo: `mapping\apply.ps1 -Profile time-knob`.
 ```
 time_fx.py            Time FX: avvio, impostazioni, finestra (attivo)
 fx_ui.py              GUI stile DJM (tkinter), facce TIME FX e X-PAD
+fx_look.py            aspetto comune: dimensioni, caratteri, colori (THEME)
+fx_splash.py          schermata di avvio (solo tkinter: compare prima di numpy, numba e audio)
 fx_engine.py          sezioni FX, audio (cavo -> effetti -> uscita), MIDI FLX6
 fx_effects.py         effetti TIME FX come i DJM (ECHO, DELAY, DUB ECHO, FILTER, FX FREQUENCY, riverbero di release), kernel numba
 fx_xpad.py            X-PAD: rilevamento del tempo, ROLL, batteria (sintetizzata o da samples/)
@@ -371,11 +406,12 @@ tools/                utility loopMIDI
 - [x] Scegliere la versione definitiva dell'effetto → la nuova (ex Merge FX destro)
 - [x] Finestra al posto della console, predisposta per più effetti
 - [x] X-PAD stile RMX-1000 (roll, kick, snare, clap, hi-hat) con tempo rilevato dal master
-- [ ] Tarare il suono rispetto ai DJM (a orecchio, su un DJM vero)
+- [x] ECHO tarato sul DJM (misurato sul DJ mix di Garrix: echo 1/16 → 1 ms)
+- [ ] Tarare gli altri effetti rispetto ai DJM (a orecchio, su un DJM vero)
 - [x] DELAY, FILTER sul master, DUB ECHO
 - [x] Effetti allineati ai DJM-A9 / DJM-V10: range, BEAT, ON/OFF, FX FREQUENCY, TONE, nomi
 - [ ] Knob LEVEL/DEPTH della sezione Beat FX della FLX6 per Time FX (servono i messaggi MIDI: `sniff.py`)
 - [ ] Altri effetti dei DJM (SHIMMER, TRIPLET FILTER, TRIPLET ROLL, isolatore sul master) e altri release FX
-- [ ] Scelta dell'effetto dalla FLX6 (es. SHIFT + tasto selezione: codici da scoprire con `sniff.py`)
+- [ ] Scelta dell'effetto dalla FLX6 (es. SHIFT + tasto ON: nota 49, `MFXnAbort` nella mappatura di rekordbox)
 - [ ] Ricampionamento adattivo per eliminare i click da deriva dei clock
 - [ ] Uscita cuffie (canali 3/4) separata dal master

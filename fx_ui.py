@@ -6,52 +6,30 @@ Lo stato si legge FPS volte al secondo e si ridisegna solo ciò che cambia; con 
 la GUI non lavora.
 """
 import contextlib
+import ctypes
 import math
+import os
+import sys
 import time
 import tkinter as tk
-import tkinter.font as tkfont
+from tkinter import simpledialog
 
 import numpy as np
 
 from fx_effects import EFFECTS
 from fx_engine import OUTPUTS, SAMPLES
+from fx_look import DISPLAY_FONTS, LABEL_FONTS, C, H, W, font_maker, window_scale   # colori, caratteri, dimensioni
 from fx_xpad import DIV_LABELS, DIVS, SOUND_LABELS, SOUNDS
 
-W, H = 920, 620                  # finestra in pixel a 100% (scala da sola con i DPI di Windows)
 FPS = 30                         # letture dello stato al secondo
-DISPLAY_FONTS = ["Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold", "Helvetica"]
-LABEL_FONTS = ["Bahnschrift SemiBold Condensed", "Bahnschrift Condensed", "Bahnschrift", "Segoe UI Semibold",
-               "Helvetica"]
-THEME = "djm"                    # colori: "djm" = nero e grigi con un solo accento blu (come i mixer DJM), "arancio"
-THEMES = dict(
-    djm=dict(
-        bg="#0d0f12", panel="#15181c", edge="#262a31", hi="#2d323a",           # pannello metallico nero
-        silk="#d6dde6", silk2="#76818f",                                       # serigrafie
-        screen="#02050a", bezel="#08090c", screen_edge="#22364e", grid="#13202f",
-        txt="#eef5ff", dim="#61788f", off="#152131",                           # schermo
-        accent="#2d8fff", accent_edge="#174b88",                               # barre, spie, tasti accesi
-        red="#ff2b1c", red_low="#a3170e", glow1="#4a120c", glow2="#2a0f0c",    # ON/OFF acceso, come sui DJM
-        ok="#33d16a", amber="#ffae1f", m_lo="#33d16a", m_mid="#ffd60a", m_hi="#ff2b1c",   # stato; meter verde giallo rosso
-        btn="#1e2126", btn_lit="#15233a", btn_edge="#32373f", btn_txt="#9aa5b3", slot="#121417", slot_edge="#1e2227",
-    ),
-    arancio=dict(
-        bg="#111214", panel="#191a1e", edge="#2a2c31", hi="#303238",
-        silk="#d6d9de", silk2="#7c818a",
-        screen="#040506", bezel="#0a0b0d", screen_edge="#30343b", grid="#1a1e24",
-        txt="#f4f5f7", dim="#68707b", off="#262b31",
-        accent="#ff6a13", accent_edge="#8a3a0c",
-        red="#ff2b1c", red_low="#a3170e", glow1="#4a120c", glow2="#2a0f0c",
-        ok="#33d16a", amber="#ffae1f", m_lo="#33d16a", m_mid="#ffae1f", m_hi="#ff2b1c",
-        btn="#232529", btn_lit="#2b2622", btn_edge="#373a40", btn_txt="#9ea3ab", slot="#141518", slot_edge="#202227",
-    ),
-)
-C = THEMES[THEME]
 RELEASE_LABELS = {"reverb": "REVERB", "cut": "CUT", "send": "SEND"}
-LEGEND_XPAD = ("X-PAD:  rotella = beat  ·  SHIFT+rotella = volume  ·  selezione = suono  ·  ON tenuto = suona",
+LEGEND_XPAD = ("X-PAD:  rotella = beat  ·  SHIFT+rotella = volume  ·  selezione = suono ▶ (SHIFT ◀)  ·  ON tenuto = suona",
                "X-PAD:  rotella = beat  ·  SHIFT = volume  ·  ON tenuto = suona")      # corta: insieme a un'altra
 MODE_CHOICES = (("time", "TIME FX", "TIME FX: effetti come i DJM sulla rotella (echo da 1 ms, delay, dub echo, filter)"),
                 ("xpad", "X-PAD", "X-PAD: roll del master e batteria (kick, snare, clap, hi-hat) a tempo"))
-TEMPO_STATUS = {"auto": ("AUTO", "ok"), "tap": ("TAP", "txt"), "tieni": ("TIENE", "amber"), "cerco": ("CERCO...", "dim")}
+TEMPO_STATUS = {"auto": ("AUTO", "ok"), "tap": ("TAP", "txt"), "tieni": ("TIENE", "amber"), "cerco": ("CERCO...", "dim"),
+                "man": ("MAN", "txt")}
+BPM_HINT = "BPM: clic a tempo = TAP  ·  rotella del mouse = ±0,1  ·  clic destro = scrivili (MAN; AUTO per tornare)"
 
 
 def _rgb(h):
@@ -140,8 +118,8 @@ def app_icon(master, px=64):
 class Panel(tk.Canvas):
     """Canvas con coordinate "a 100%" (moltiplicate per la scala DPI) e poche primitive."""
 
-    def __init__(self, root, scale):
-        super().__init__(root, width=round(W * scale), height=round(H * scale), bg=C["bg"],
+    def __init__(self, root, scale, size=(W, H)):
+        super().__init__(root, width=round(size[0] * scale), height=round(size[1] * scale), bg=C["bg"],
                          highlightthickness=0, bd=0)
         self.S = scale
         self.on_hint = lambda text: None
@@ -370,6 +348,7 @@ class UnitView:
         self._mode = self._state = None
         self._effect = self._lv = self._tm = self._rel = None             # faccia TIME FX
         self._xp = None                                                   # faccia X-PAD
+        self._beat_shown = None                                           # beat delle spie (non torna indietro)
 
         cv.rect(x, y, x + UW, y + self.UH, fill=C["panel"], outline=C["edge"])
         cv.line(x + 1, y + 1, x + UW - 1, y + 1, C["hi"])
@@ -471,8 +450,9 @@ class UnitView:
         cv.on_wheel(f"lv{i}", lambda sign: unit.set_level(unit.level + 0.02 * sign))
         cv.hover(f"lv{i}", lambda: f"{unit.effect.level_label.split()[0]}: clic, trascina o rotella del mouse sulla barra")
         self.preset_label = cv.text(sx + 14, sy + 160, "", F["label"], C["dim"], tags=(f"bpm{i}",))
-        cv.clickable(f"bpm{i}", self._tap, lambda: "BPM rilevati dal master (per i BEAT): clicca a tempo per il TAP"
-                     if unit.effect.beats else "")
+        cv.clickable(f"bpm{i}", self._tap, lambda: BPM_HINT if unit.effect.beats else "")
+        cv.on_wheel(f"bpm{i}", lambda sign: unit.effect.beats and self.app.engine.tracker.nudge(0.1 * sign))
+        cv.tag_bind(f"bpm{i}", "<Button-3>", lambda e: unit.effect.beats and self.app.ask_bpm())
         self.chips = []
         self._section(self.yb, "EFFETTO")
         self.fx_buttons = {name: LitButton(cv, self._slot_x(k), self.yb + 10, 84, 30, name, F["btn"],
@@ -499,13 +479,23 @@ class UnitView:
         cv.delete(tag)
         sx, sy, sw = self.sx, self.sy, self.sw
         values = eff.beats or eff.time_presets
-        n = len(values)
+        first = 1 if eff.beats and eff.min_time_step else 0          # ECHO/DELAY: tasto "1 ms" prima dei BEAT
+        n = len(values) + first
         gap = 4 if n > 6 else 6
         w = (sw - 28 - gap * (n - 1)) / n
         self.chips, self.band_boxes, self.tone_bar = [], [], None
         with cv.group(f"T{self.index}"):
+            if first:
+                lo = eff.time_range[0]
+                x0, y0, ctag = sx + 14, sy + 172, f"chip{self.index}_min"
+                label = f"{lo:g}ms"
+                box = cv.rect(x0, y0, x0 + w, y0 + 24, outline=C["off"], tags=(tag, ctag))
+                txt = cv.text(x0 + w / 2, y0 + 13, label, F["chip"], C["dim"], anchor="center", tags=(tag, ctag))
+                cv.clickable(ctag, lambda lo=lo: self.unit.set_time(lo),
+                             f"TIME {lo:g} ms (manopola TIME tutta a sinistra): dalla FLX6 SHIFT + selezione da 1/16")
+                self.chips.append((box, txt, "min"))
             for k, v in enumerate(values):
-                x0, y0 = sx + 14 + k * (w + gap), sy + 172
+                x0, y0 = sx + 14 + (k + first) * (w + gap), sy + 172
                 ctag = f"chip{self.index}_{k}"
                 label = eff.fmt_preset(v)
                 box = cv.rect(x0, y0, x0 + w, y0 + 24, outline=C["off"], tags=(tag, ctag))
@@ -585,7 +575,6 @@ class UnitView:
     def _tap(self):
         if self.unit.effect.beats:
             self.app.engine.tap()
-            self.app.save_tempo()
 
     def _level_norm(self):
         lo, hi = self.unit.effect.level_range
@@ -627,14 +616,17 @@ class UnitView:
             cv.itemconfig(self.tm_unit, text=unit)
             self.knob_time.show(eff.time_norm(tm[0]))
             for box, txt, key in self.chips:
-                sel = key == tm[1] if eff.beats else abs(tm[0] - key) < 1e-6
+                if key == "min":                                     # tasto "1 ms": TIME libero al minimo
+                    sel = tm[1] is None and tm[0] <= eff.time_range[0] * 1.001
+                else:
+                    sel = key == tm[1] if eff.beats else abs(tm[0] - key) < 1e-6
                 cv.itemconfig(box, fill=C["txt"] if sel else "", outline=C["txt"] if sel else C["off"])
                 cv.itemconfig(txt, fill=C["screen"] if sel else C["dim"])
         if eff.beats:
-            bpm = round(self.app.engine.tracker.bpm, 1)
+            bpm = (self.app.shown_bpm(), self.app.engine.tracker.status == "man")
             if bpm != self._bpm:
                 self._bpm = bpm
-                cv.itemconfig(self.preset_label, text=f"BEAT   ·   {bpm:.1f} BPM")
+                cv.itemconfig(self.preset_label, text=f"BEAT   ·   {bpm[0]:.1f} BPM" + ("   ·   MAN" if bpm[1] else ""))
         if self.band_boxes and u.bands != self._bands:
             self._bands = list(u.bands)
             for (box, txt), on in zip(self.band_boxes, u.bands):
@@ -664,8 +656,11 @@ class UnitView:
         self.x_sound = cv.text(sx + 14, sy + 82, "", F["fx"], C["txt"])
         cv.text(cx, sy + 58, "TEMPO", F["label"], C["dim"])
         self.x_status = cv.text(sx + sw - 14, sy + 58, "", F["label"], C["dim"], anchor="e")
-        self.x_bpm = cv.text(cx + 84, sy + 82, "", F["fx"], C["txt"], anchor="e")
-        cv.text(cx + 90, sy + 86, "BPM", F["label"], C["dim"])
+        self.x_bpm = cv.text(cx + 84, sy + 82, "", F["fx"], C["txt"], anchor="e", tags=(f"xbpm{i}",))
+        cv.text(cx + 90, sy + 86, "BPM", F["label"], C["dim"], tags=(f"xbpm{i}",))
+        cv.clickable(f"xbpm{i}", eng.tap, BPM_HINT)
+        cv.on_wheel(f"xbpm{i}", lambda sign: eng.tracker.nudge(0.1 * sign))
+        cv.tag_bind(f"xbpm{i}", "<Button-3>", lambda e: self.app.ask_bpm())
         self.x_leds = [cv.rect(sx + sw - 68 + k * 14, sy + 77, sx + sw - 58 + k * 14, sy + 87, fill=C["off"])
                        for k in range(4)]                            # spie del beat (si accendono a tempo)
         self.x_vol_label = cv.text(sx + 14, sy + 108, "VOLUME", F["label"], C["dim"])
@@ -700,15 +695,18 @@ class UnitView:
                            lambda snd=snd: setattr(unit, "xp_sound", snd),
                            "ROLL: ripete un pezzo del master, come il ROLL dei DJM" if snd == "roll" else hint)
             for k, snd in enumerate(SOUNDS)}
-        self._section(self.yr, "TEMPO", "(RILEVATO DAL MASTER)")
-        self._slots(self.yr + 10)
+        self._section(self.yr, "TEMPO", "(DAL MASTER O A MANO)")
+        self._slots(self.yr + 10, n=5, w=72, step=77)
         for k, (label, fn, tip) in enumerate((
-                ("TAP", eng.tap, "TAP: batti a tempo almeno 3 volte (fissa tempo e beat)"),
+                ("TAP", eng.tap, "TAP: batti a tempo almeno 3 volte (fissa tempo e beat, poi il rilevamento li affina)"),
+                ("AUTO", lambda: eng.tracker.auto(), "AUTO: BPM dal master (acceso). Spento = MAN, BPM scelti a mano: "
+                                                     "rotella del mouse o clic destro sui BPM"),
                 ("× 2", lambda: eng.tracker.scale(2), "× 2: il tempo trovato è la metà di quello vero"),
                 ("÷ 2", lambda: eng.tracker.scale(0.5), "÷ 2: il tempo trovato è il doppio di quello vero"),
-                ("½", eng.tracker.half, "½: le spie lampeggiano in levare? sposta il beat di mezzo"))):
-            LitButton(cv, self._slot_x(k), self.yr + 10, 84, 30, label, F["btn"],
-                      lambda fn=fn: (fn(), self.app.save_tempo()), tip)
+                ("½", lambda: eng.tracker.half(), "½: le spie lampeggiano in levare? sposta il beat di mezzo"))):
+            b = LitButton(cv, self._slot_x(k, 77), self.yr + 10, 72, 30, label, F["btn"], lambda fn=fn: fn(), tip)
+            if label == "AUTO":
+                self.x_auto = b
         self.knob_div = Knob(cv, self.app.knob_art, self.x + 62, self.ky, "BEAT", F["silk"],
                              lambda: unit.xp_div / (len(DIVS) - 1),
                              lambda v: setattr(unit, "xp_div", round(min(1.0, max(0.0, v)) * (len(DIVS) - 1))),
@@ -731,11 +729,15 @@ class UnitView:
 
     def _refresh_xpad(self):
         u, cv, tr = self.unit, self.cv, self.app.engine.tracker
-        beat = self.app.engine.heard_beat()
+        beat, last = self.app.engine.heard_beat(), self._beat_shown
+        if beat is not None and last is not None and last - 0.5 < beat < last:
+            beat = last                    # piccole correzioni all'indietro (fase, audio a raffiche): le spie aspettano
+        self._beat_shown = beat
         led = -1 if beat is None or tr.status == "cerco" else int(math.floor(beat)) % 4
         flash = beat is not None and beat - math.floor(beat) < 0.2
         status, color = TEMPO_STATUS.get(tr.status, ("", "dim"))
-        now = (u.xp_sound, u.xp_div, u.xp_vol, u.xp_held, round(tr.bpm, 1), status, led, flash)
+        bpm = self.app.shown_bpm()
+        now = (u.xp_sound, u.xp_div, u.xp_vol, u.xp_held, bpm, status, led, flash)
         if now != self._xp:
             old = self._xp or (None,) * len(now)
             self._xp = now
@@ -760,8 +762,9 @@ class UnitView:
                 self.x_vol.show(u.xp_vol)
                 self.knob_vol.show(u.xp_vol)
             if now[4:6] != old[4:6]:
-                cv.itemconfig(self.x_bpm, text=f"{tr.bpm:.1f}", fill=C["dim"] if tr.status == "cerco" else C["txt"])
+                cv.itemconfig(self.x_bpm, text=f"{bpm:.1f}", fill=C["dim"] if tr.status == "cerco" else C["txt"])
                 cv.itemconfig(self.x_status, text=status, fill=C[color])
+                self.x_auto.set(tr.status != "man")
             if now[6:] != old[6:]:
                 for k, r in enumerate(self.x_leds):
                     cv.itemconfig(r, fill=(C["accent"] if flash else C["accent_edge"]) if k == led else C["off"])
@@ -793,24 +796,187 @@ class UnitView:
                 cv.itemconfig(g, outline=c)
 
 
+def _user32():
+    """user32 di Windows con i prototipi giusti (handle a 64 bit), preparato una volta sola."""
+    if not hasattr(_user32, "dll"):
+        import ctypes.wintypes as wt
+        u32 = ctypes.WinDLL("user32", use_last_error=True)
+        u32.GetForegroundWindow.restype = wt.HWND
+        u32.GetWindowThreadProcessId.argtypes = (wt.HWND, ctypes.POINTER(wt.DWORD))
+        u32.GetClassNameW.argtypes = (wt.HWND, wt.LPWSTR, ctypes.c_int)
+        u32.GetWindowRect.argtypes = (wt.HWND, ctypes.POINTER(wt.RECT))
+        _user32.dll = u32
+    return _user32.dll
+
+
+class Overlay:
+    """Finestrella sempre in primo piano quando Time FX è ridotto a icona o coperto (es. da rekordbox a tutto schermo):
+    FX 1 e FX 2 con effetto, TIME o BEAT, LEVEL e stato ON, più BPM e spie del beat. Non prende il focus (tastiera
+    e mouse restano a rekordbox); si trascina dove vuoi (posizione ricordata); doppio clic = riapre Time FX;
+    clic destro = la nasconde finché non torni su Time FX."""
+    OW, OH = 400, 92                 # misure a 100% (scalano come il pannello)
+
+    def __init__(self, app):
+        self.app, root = app, app.root
+        self.top = top = tk.Toplevel(root)
+        top.withdraw()
+        top.overrideredirect(True)                                   # niente bordi né barra del titolo
+        top.attributes("-topmost", True)                             # sopra rekordbox
+        top.attributes("-alpha", 0.94)
+        self.cv = cv = Panel(top, app.cv.S, (self.OW, self.OH))
+        cv.pack()
+        cv.config(cursor="fleur")
+        font = font_maker(root, app.cv.S)
+        F, name_font = app.fonts, font(DISPLAY_FONTS, 15)
+        cv.rect(0, 0, self.OW - 1, self.OH - 1, fill=C["screen"], outline=C["screen_edge"])
+        cv.text(10, 12, "TIME FX", F["tag"], C["silk2"])
+        self.leds = [cv.rect(64 + k * 12, 8, 72 + k * 12, 16, fill=C["off"]) for k in range(4)]
+        self.bpm = cv.text(self.OW - 58, 12, "", F["label"], C["txt"], anchor="e")
+        self.status = cv.text(self.OW - 10, 12, "", F["tag"], C["dim"], anchor="e")
+        cv.line(1, 23, self.OW - 2, 23, C["grid"])
+        self.rows = []
+        for i in range(len(app.units)):
+            y = 27 + i * 31
+            cv.text(10, y + 13, f"FX {i + 1}", F["tag"], C["silk2"])
+            self.rows.append(dict(
+                name=cv.text(42, y + 13, "", name_font, C["txt"]),
+                detail=cv.text(138, y + 13, "", F["label"], C["silk"]),
+                bar=Bar(cv, 226, 312, y + 9, 9, 12, C["accent"]),
+                lv=cv.text(318, y + 13, "", F["label"], C["txt"]),
+                badge=cv.rect(354, y + 4, 390, y + 22, outline=C["dim"]),
+                badge_txt=cv.text(372, y + 14, "", F["tag"], C["dim"], anchor="center"),
+                last=None))
+        self.shown = self.dismissed = False
+        self._head = self._led = self._beat = None
+        self._grab, self._moved = (0, 0), None
+        cv.bind("<ButtonPress-1>", self._press)
+        cv.bind("<B1-Motion>", self._drag)
+        cv.bind("<ButtonRelease-1>", lambda e: self._save_position())
+        cv.bind("<Double-Button-1>", lambda e: app.restore())
+        cv.bind("<Button-3>", lambda e: self._dismiss())
+
+    def sync(self, wanted):
+        """Ogni fotogramma: mostra/nasconde (wanted = Time FX nascosto e overlay acceso) e aggiorna."""
+        if not wanted:
+            self.dismissed = False                                   # la prossima volta che Time FX sparisce ricompare
+        wanted = wanted and not self.dismissed
+        if wanted != self.shown:
+            self.shown = wanted
+            if wanted:
+                self.top.geometry("+%d+%d" % self._position())
+                self.top.deiconify()
+                self.top.update_idletasks()
+                self._no_activate()
+            else:
+                self.top.withdraw()
+        if wanted:
+            self.refresh()
+
+    def refresh(self):
+        app, cv = self.app, self.cv
+        tr = app.engine.tracker
+        status, color = TEMPO_STATUS.get(tr.status, ("", "dim"))
+        head = (app.shown_bpm(), status, color)
+        if head != self._head:
+            self._head = head
+            cv.itemconfig(self.bpm, text=f"{head[0]:.1f} BPM", fill=C["dim"] if tr.status == "cerco" else C["txt"])
+            cv.itemconfig(self.status, text=status, fill=C[color])
+        beat, last = app.engine.heard_beat(), self._beat
+        if beat is not None and last is not None and last - 0.5 < beat < last:
+            beat = last                                              # come le spie del pannello: mai indietro
+        self._beat = beat
+        led = (-1 if beat is None or tr.status == "cerco" else int(math.floor(beat)) % 4,
+               beat is not None and beat - math.floor(beat) < 0.2)
+        if led != self._led:
+            self._led = led
+            for k, r in enumerate(self.leds):
+                cv.itemconfig(r, fill=(C["accent"] if led[1] else C["accent_edge"]) if k == led[0] else C["off"])
+        for u, row in zip(app.units, self.rows):
+            st = self._unit_state(u)
+            if st == row["last"]:
+                continue
+            row["last"] = st
+            name, detail, level, lv_text, state = st
+            cv.itemconfig(row["name"], text=name)
+            cv.itemconfig(row["detail"], text=detail)
+            row["bar"].show(level)
+            cv.itemconfig(row["lv"], text=lv_text)
+            fill = {"ON": C["red"], "OFF": ""}.get(state, C["accent"])  # acceso rosso, coda blu
+            cv.itemconfig(row["badge"], fill=fill, outline=fill or C["dim"])
+            cv.itemconfig(row["badge_txt"], text=state, fill=C["txt"] if fill else C["dim"])
+
+    @staticmethod
+    def _unit_state(u):
+        """(nome, TIME/BEAT o suono, level 0..1, testo del level, ON/OFF/coda) di una sezione."""
+        if u.mode == "xpad":
+            return ("X-PAD", f"{SOUND_LABELS[u.xp_sound]}  {DIV_LABELS[u.xp_div]}", u.xp_vol,
+                    f"{u.xp_vol * 100:.0f}%", "ON" if u.xp_held else "OFF")
+        eff = u.effect
+        if eff.beats and u.beat is not None:
+            detail = eff.fmt_preset(eff.beats[u.beat])               # BEAT scelto (es. 1/16)
+        else:
+            num, unit = eff.fmt_time(u.effective_time())
+            detail = f"{num} ms" if unit == "ms" else f"{eff.time_label[:3]} {num}{unit}"
+        num, unit = eff.fmt_level(u.level)
+        lv_text = f"{num}%" if unit == "%" else f"{unit} {num}".strip()
+        tail = "REL" if eff.tail_label == "RELEASE" else eff.tail_label[:4]
+        state = "ON" if u.active else tail if u.releasing else "OFF"
+        return eff.name, detail, round(abs(u.level), 3), lv_text, state
+
+    # ---- posizione e mouse ----
+    def _position(self):
+        """Dove l'hai lasciato (se è ancora su uno schermo), altrimenti in basso a destra sopra la barra di Windows."""
+        top, S = self.top, self.app.cv.S
+        w, h = round(self.OW * S), round(self.OH * S)
+        vx, vy, vw, vh = 0, 0, top.winfo_screenwidth(), top.winfo_screenheight()
+        if sys.platform == "win32":
+            import ctypes
+            m = ctypes.windll.user32.GetSystemMetrics
+            vx, vy, vw, vh = m(76), m(77), m(78), m(79)                  # desktop virtuale (tutti i monitor)
+        xy = self.app.settings.data.get("overlay_xy")
+        if isinstance(xy, list) and len(xy) == 2 and vx <= xy[0] <= vx + vw - 60 and vy <= xy[1] <= vy + vh - 30:
+            return tuple(xy)
+        return top.winfo_screenwidth() - w - round(24 * S), top.winfo_screenheight() - h - round(72 * S)
+
+    def _no_activate(self):
+        """Windows: cliccando o trascinando l'overlay il focus resta a rekordbox; niente pulsante sulla barra."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        u32 = ctypes.windll.user32
+        hwnd = int(self.top.wm_frame(), 16)
+        ex = u32.GetWindowLongW(hwnd, -20)                               # GWL_EXSTYLE
+        u32.SetWindowLongW(hwnd, -20, ex | 0x08000000 | 0x80)             # WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+
+    def _press(self, e):
+        self._grab, self._moved = (e.x_root - self.top.winfo_x(), e.y_root - self.top.winfo_y()), None
+
+    def _drag(self, e):
+        self._moved = [e.x_root - self._grab[0], e.y_root - self._grab[1]]
+        self.top.geometry("+%d+%d" % tuple(self._moved))
+
+    def _save_position(self):
+        """Fine del trascinamento: si ricorda dove l'hai messo (quella calcolata: Windows può non averla ancora)."""
+        if self._moved and self.app.settings.data.get("overlay_xy") != self._moved:
+            self.app.settings.data["overlay_xy"] = self._moved
+            self.app.settings.save()
+
+    def _dismiss(self):
+        self.dismissed = True
+
+
 class App:
     """Finestra principale: intestazione (MIDI, audio, uscita), due sezioni FX, meter e barra di stato."""
 
     def __init__(self, root, units, engine, midi, settings):
         self.root, self.units, self.engine, self.midi, self.settings = root, units, engine, midi, settings
-        S = max(1.0, round(root.winfo_fpixels("1i") / 96 * 4) / 4)                  # zoom di Windows
-        S = min(S, (root.winfo_screenheight() - 90) / H, (root.winfo_screenwidth() - 20) / W)   # schermi piccoli
+        S = window_scale(root)                                                       # zoom di Windows
         self.cv = cv = Panel(root, S)
         cv.pack()
         cv.on_hint = self._set_hint
         self._hint = ""
-        have = {f.lower() for f in tkfont.families(root)}
-
-        def font(families, px, bold=True):
-            fam = next((f for f in families if f.lower() in have), families[-1])
-            weight = "bold" if bold and "semibold" not in fam.lower() else "normal"
-            return tkfont.Font(root, family=fam, size=-max(1, round(px * S)), weight=weight)
-
+        self._bpm_shown = 0.0
+        font = font_maker(root, S)
         self.fonts = F = dict(
             title=font(DISPLAY_FONTS, 22), unit=font(DISPLAY_FONTS, 17), fx=font(DISPLAY_FONTS, 26),
             num=font(DISPLAY_FONTS, 48), unit_px=font(DISPLAY_FONTS, 16), chip=font(DISPLAY_FONTS, 13),
@@ -846,10 +1012,18 @@ class App:
         self.stats_txt = cv.text(W - 20, fy + 7, "", F["small"], C["silk2"], anchor="e")
         self.info_txt = cv.text(20, fy + 32, "", F["small"], C["silk2"])
         self._last = {}
+        self.overlay_on = settings.data.get("overlay", True) is not False
+        self.ov_button = LitButton(cv, 508, fy - 5, 92, 22, "OVERLAY", F["tag"], self._toggle_overlay,
+                                   "OVERLAY: quando Time FX è ridotto a icona o coperto (es. da rekordbox) compare una "
+                                   "finestrella sempre in primo piano con FX 1 e FX 2 (trascinala; doppio clic = riapre "
+                                   "Time FX)", led="left")
+        self.ov_button.set(self.overlay_on)
+        self.overlay = Overlay(self)
 
         root.title("Time FX")
         root.configure(bg=C["bg"])
-        root.resizable(False, False)
+        if root.resizable() != (0, 0):           # a finestra visibile Windows ridisegnerebbe la cornice (sfarfallio)
+            root.resizable(False, False)
         self.icon = app_icon(root)
         root.iconphoto(True, self.icon)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -872,6 +1046,30 @@ class App:
 
     def _set_hint(self, text):
         self._hint = text
+
+    def shown_bpm(self):
+        """BPM sullo schermo: cambiano solo se il tempo si sposta di almeno 0,1 (mentre il rilevamento corregge
+        piano non sfarfallano tra due decimali)."""
+        bpm = self.engine.tracker.bpm
+        if abs(bpm - self._bpm_shown) > 0.095 or self.engine.tracker.status == "man":
+            self._bpm_shown = round(bpm, 1)
+        return self._bpm_shown
+
+    def ask_bpm(self):
+        """Clic destro sui BPM: si scrivono a mano (MAN); vuoto = di nuovo AUTO."""
+        tr = self.engine.tracker
+        s = simpledialog.askstring("BPM", "BPM del master (50–220), vuoto = AUTO:", parent=self.root,
+                                   initialvalue=f"{tr.bpm:.1f}")
+        if s is None:
+            return
+        s = s.strip().replace(",", ".")
+        if not s:
+            tr.auto()
+            return
+        try:
+            tr.set_bpm(float(s))
+        except ValueError:
+            pass
 
     def _legend(self):
         """Comandi FLX6 delle sezioni, in basso: per effetto e per l'X-PAD (in forma corta se sono due)."""
@@ -902,14 +1100,9 @@ class App:
                     "xpad": {"sound": u.xp_sound, "beats": DIVS[u.xp_div], "vol": round(u.xp_vol, 3)}}
         self.settings.save()
 
-    def save_tempo(self):
-        self.settings.data["bpm_hint"] = round(self.engine.tracker.hint, 2)
-        self.settings.save()
-
     def close(self):
         for i in range(len(self.units)):                             # volume X-PAD e il resto
             self.save_unit(i)
-        self.settings.data["bpm_hint"] = round(self.engine.tracker.hint, 2)
         self.settings.data["window"] = [self.root.winfo_x(), self.root.winfo_y()]
         self.settings.save()
         self.engine.close()
@@ -919,10 +1112,47 @@ class App:
     # ---- refresh ----
     def _tick(self):
         try:
-            if self.root.state() != "iconic":
+            iconic = self.root.state() == "iconic"
+            if not iconic:
                 self._refresh()
+            self.overlay.sync(self.overlay_on and (iconic or self._covered()))   # Time FX non si vede: overlay
         finally:
             self.root.after(1000 // FPS, self._tick)
+
+    def _covered(self):
+        """Windows: un'altra applicazione in primo piano (es. rekordbox a tutto schermo) copre almeno metà di
+        Time FX. Le finestre di Time FX stesso (es. i BPM da scrivere), il desktop e la barra non contano."""
+        if sys.platform != "win32":
+            return False
+        from ctypes import wintypes as wt
+        u32 = _user32()
+        fg = u32.GetForegroundWindow()
+        pid = wt.DWORD()
+        u32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+        if not fg or pid.value == os.getpid():
+            return False
+        cls = ctypes.create_unicode_buffer(64)
+        u32.GetClassNameW(fg, cls, 64)
+        if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return False
+        a, b = wt.RECT(), wt.RECT()
+        u32.GetWindowRect(fg, ctypes.byref(a))
+        u32.GetWindowRect(int(self.root.wm_frame(), 16), ctypes.byref(b))
+        w = max(0, min(a.right, b.right) - max(a.left, b.left))
+        h = max(0, min(a.bottom, b.bottom) - max(a.top, b.top))
+        return w * h >= 0.5 * max(1, (b.right - b.left) * (b.bottom - b.top))
+
+    def _toggle_overlay(self):
+        self.overlay_on = not self.overlay_on
+        self.ov_button.set(self.overlay_on)
+        self.settings.data["overlay"] = self.overlay_on
+        self.settings.save()
+
+    def restore(self):
+        """Doppio clic sull'overlay: riapre Time FX in primo piano."""
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
 
     def _refresh(self):
         now = time.monotonic()

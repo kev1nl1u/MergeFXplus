@@ -112,28 +112,35 @@ def main():
     windows_setup()
     from fx_rekordbox import Rekordbox
     rekordbox = Rekordbox()
-    if "--no-rekordbox" not in sys.argv:
+    launch = "--no-rekordbox" not in sys.argv
+    if launch:
         rekordbox.launch()                   # subito: si carica mentre si carica Time FX
     settings = Settings(SETTINGS)
 
     import tkinter as tk
+    from fx_look import C
+    from fx_splash import Splash
     root = tk.Tk()
     root.withdraw()
     root.title(TITLE)
-    root.configure(bg="#111214")
-    splash = tk.Label(root, text="TIME FX   ·   avvio...", fg="#7c818a", bg="#111214", padx=80, pady=50)
-    splash.pack()
+    root.configure(bg=C["bg"])
+    splash = Splash(root, rekordbox if launch else None)   # grande come il pannello, che poi prende il suo posto
     place(root, settings.data.get("window"))
     root.deiconify()
-    root.update()
 
-    try:
-        from fx_engine import OUTPUTS, AudioEngine, Flx6, FXUnit   # numpy, numba, PortAudio, MIDI: qualche istante
+    try:                                     # numpy, numba, PortAudio, MIDI: qualche istante (di più al primo avvio)
+        splash.step("CARICO IL MOTORE AUDIO", 0.04)
+        import numba  # noqa: F401           (con numpy: la parte più lunga)
+        splash.step("CERCO LE SCHEDE AUDIO", 0.6)
+        import sounddevice  # noqa: F401
+        splash.step("PREPARO EFFETTI, X-PAD E FLX6", 0.75)
+        from fx_engine import OUTPUTS, AudioEngine, Flx6, FXUnit
         from fx_ui import App
     except Exception as e:                   # senza console l'errore va mostrato
         from tkinter import messagebox
         messagebox.showerror(TITLE, f"{type(e).__name__}: {e}\n\nDipendenze: pip install -r requirements.txt")
         raise
+    splash.step("APRO IL PANNELLO", 0.9)
 
     saved = settings.data.get("units")
     saved = [s if isinstance(s, dict) else {} for s in saved] if isinstance(saved, list) else []
@@ -141,11 +148,11 @@ def main():
     units = [FXUnit(f"FX {i + 1}", side, saved[i].get("effect"), saved[i].get("release"),
                     saved[i].get("mode", "time"), saved[i].get("xpad"), saved[i].get("bands"), saved[i].get("tone"))
              for i, side in enumerate("LR")]
-    hint = settings.data.get("bpm_hint")
-    engine = AudioEngine(units, hint if isinstance(hint, (int, float)) and 55 <= hint <= 230 else None, rekordbox)
+    settings.data.pop("bpm_hint", None)       # ×2 / ÷2 / TAP valgono per la sessione: un 64 salvato dimezzava ogni pezzo
+    engine = AudioEngine(units, None, rekordbox)
     midi = Flx6({4: units[0], 5: units[1]})                    # canali MIDI: 5 = Merge FX sinistro, 6 = destro
-    splash.destroy()
-    app = App(root, units, engine, midi, settings)
+    app = App(root, units, engine, midi, settings)             # creato sopra la schermata di avvio: la copre
+    splash.close()
     if "window" not in settings.data:
         place(root, None)
     profile = next((a for a in sys.argv[1:] if a in OUTPUTS), settings.data.get("output"))

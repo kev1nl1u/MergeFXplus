@@ -36,6 +36,7 @@ STALL_S = 1.5                    # nessun blocco dal cavo per STALL_S secondi = 
 # ---------------- FLX6 ----------------
 MIDI_PORT = "FLX6"               # parte del nome della porta MIDI
 KNOB_CC, SHIFT_KNOB_CC, SELECT_NOTE, KILL_NOTE = 0x08, 0x28, 47, 46   # Merge FX (canale 5 = sx, 6 = dx)
+SELECT_BACK_NOTE = 48            # SHIFT + tasto selezione (MFXnSelectDown nella mappatura FLX6 di rekordbox)
 KNOB_TICKS_PER_TURN = 2400       # scatti per giro della rotella Merge FX (misurato)
 LEVEL_TURNS = 0.5                # giri di rotella per andare da 0 a 100% di level (SHIFT: 1 giro = tutto il TIME)
 CENTER_DETENT = 0.03             # FILTER: "scatto" al centro (spento), come la manopola dei DJM: 3% di corsa
@@ -102,8 +103,8 @@ class FXUnit:
         """SHIFT + rotella: ½ giro = 0 -> 100%."""
         self.xp_vol = min(1.0, max(0.0, self.xp_vol + ticks / (KNOB_TICKS_PER_TURN * LEVEL_TURNS)))
 
-    def xpad_next_sound(self):
-        self.xp_sound = SOUNDS[(SOUNDS.index(self.xp_sound) + 1) % len(SOUNDS)]
+    def xpad_next_sound(self, step=1):
+        self.xp_sound = SOUNDS[(SOUNDS.index(self.xp_sound) + step) % len(SOUNDS)]
 
     # ---- comandi (da MIDI e GUI) ----
     def select(self, name, release=None):
@@ -193,6 +194,24 @@ class FXUnit:
             t = self.effective_time() * 1.01
             self.set_beat(next((i for i, b in enumerate(beats) if self._beat_ms(b) > t), 0))
 
+    def prev_preset(self):
+        """SHIFT + SELEZIONE: BEAT precedente come il tasto BEAT ◀ dei DJM (da un TIME libero: il primo BEAT più
+        corto). ECHO e DELAY dal BEAT più corto vanno al TIME minimo (1 ms, come la manopola TIME tutta a sinistra):
+        da 1/16 a 1 ms in un colpo, il build-up di Garrix. Gli effetti senza beat: il preset precedente."""
+        eff = self.effect
+        if not eff.beats:
+            self.set_preset(self.preset - 1)
+            return
+        if self.beat is not None:
+            i = self.beat - 1
+        else:
+            t = self.effective_time() * 0.99
+            i = max((j for j, b in enumerate(eff.beats) if self._beat_ms(b) < t), default=-1)
+        if i >= 0:
+            self.set_beat(i)
+        elif eff.min_time_step:
+            self.set_time(eff.time_range[0])
+
     def _beat_ms(self, b):
         bl, sr = self.beat_len, self.sr
         return b * (bl * 1000 / sr if bl and sr else 500.0)   # senza tempo rilevato: 120 BPM
@@ -255,7 +274,7 @@ class FXUnit:
             self.xp = XPad(sr, kit)
 
     def process(self, x, clock=0, grid=None):
-        """x: blocco del master; clock: campione dell'ingresso a cui inizia; grid: (beat, durata) del BeatTracker."""
+        """x: blocco del master; clock: campione dell'ingresso a cui inizia; grid: (beat, durata, numero) del tracker."""
         if grid is not None:
             self.beat_len = grid[1]
         with self.lock:
@@ -360,8 +379,8 @@ class AudioEngine:
         c = self._now_heard()
         if c is None:
             return None
-        t_ref, period = self.tracker.grid
-        return (c - t_ref) / period
+        t_ref, period, nb = self.tracker.grid
+        return nb + (c - t_ref) / period
 
     # ---- thread di servizio ----
     def _service(self):
@@ -606,6 +625,8 @@ class Flx6:
             unit.on_button(m.type == "note_on" and m.velocity > 0)   # rilascio: note_off o velocity 0
         elif m.type == "note_on" and m.velocity and m.note == SELECT_NOTE:
             unit.xpad_next_sound() if unit.mode == "xpad" else unit.next_preset()
+        elif m.type == "note_on" and m.velocity and m.note == SELECT_BACK_NOTE:   # SHIFT + selezione: indietro
+            unit.xpad_next_sound(-1) if unit.mode == "xpad" else unit.prev_preset()
         else:
             return
         self.last_msg = time.monotonic()

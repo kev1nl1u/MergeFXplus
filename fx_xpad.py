@@ -19,6 +19,7 @@ OLD_DIVS = (1, 1 / 2, 1 / 4, 1 / 8, 1 / 16, 1 / 32)      # suddivisioni delle ve
 
 # ---------------- parametri ----------------
 BPM_HINT = 128.0            # tempo atteso: la ricerca automatica sta tra hint/√2 e hint·√2 (×2 / ÷2 nella finestra)
+BPM_MIN, BPM_MAX = 50.0, 220.0   # BPM scritti a mano o battuti col TAP
 KICK_LP_HZ = 160            # banda della cassa usata per trovare il beat
 ENV_HZ = 20                 # inviluppo dell'energia: toglie l'ondulazione della forma d'onda dei bassi
 BEAT_WINDOW_S = 6.0         # secondi di audio analizzati
@@ -98,8 +99,11 @@ def onset_kernel(x, lp, a, z, st, ring, ering):
 class BeatTracker:
     """BPM e posizione dei beat dal master. feed() nel thread audio (leggerissimo), analyze() ogni ~0,5 s altrove.
 
-    Pubblica grid = (campione di un beat, durata del beat in campioni) nel tempo dell'ingresso audio,
-    bpm, status: "cerco" (nessun tempo affidabile), "auto" (agganciato), "tieni" (break: tiene l'ultimo), "tap"."""
+    Pubblica grid = (campione di un beat, durata del beat in campioni, numero di quel beat) nel tempo dell'ingresso
+    audio, bpm, status: "cerco" (nessun tempo affidabile), "auto" (agganciato), "tieni" (break: tiene l'ultimo), "tap",
+    "man" (BPM scelti a mano: il tempo resta quello, il rilevamento segue solo dove cade il beat).
+    Il numero del beat continua tra un aggiornamento e l'altro (il campione di riferimento si sposta sull'ultimo beat
+    trovato): spie della battuta e suddivisioni lunghe dell'X-PAD non saltano quando il tempo si aggiorna o cambia."""
 
     def __init__(self, sr, hint=BPM_HINT):
         self.hint = hint
@@ -118,12 +122,13 @@ class BeatTracker:
         self.a = 1 - math.exp(-2 * math.pi * ENV_HZ / sr)
         bpm = getattr(self, "bpm", 0.0) or self.hint
         self.bpm = bpm
-        self.grid = (0.0, 60 * sr / bpm)
-        self.status = "cerco"
+        self.grid = (0.0, 60 * sr / bpm, 0.0)
+        self.status = "man" if getattr(self, "status", "") == "man" else "cerco"   # BPM a mano: restano
         self.confidence = 0.0
         self._taps = []
         self._pending = None
         self._jumps = 0                        # stime di fila con fase lontana dalla griglia
+        self._edits = 0                        # comandi a mano (TAP, MAN, ×2...): un'analisi già partita si scarta
 
     # ---- thread audio ----
     def feed(self, x):
@@ -132,6 +137,7 @@ class BeatTracker:
 
     # ---- altri thread ----
     def analyze(self):
+        edits = self._edits
         c = int(self.st[2])
         if c < 3 * self.fps:                                         # servono almeno ~3 s di audio
             return
@@ -144,15 +150,23 @@ class BeatTracker:
         if o.max() <= 0 or recent < 0.3 * older or older < 0.3 * recent or last < 0.35 * o.mean():
             self._hold()                                             # break (o appena finito): griglia ferma
             return
-        period, conf = self._tempo(o)
-        self.confidence = conf
-        if period is None or conf < MIN_CONFIDENCE:
-            self._hold()
+        manual = self.status == "man"
+        if manual:
+            period = self.grid[1] / HOP                              # tempo scelto a mano: si cerca solo il beat
+        else:
+            period, conf = self._tempo(o)
+            self.confidence = conf
+            if period is None or conf < MIN_CONFIDENCE:
+                self._hold()
+                return
+        fit, last = self._refine(o, period, self._onbeat(o, e, period, self._phase(o, period), c - n))
+        if not manual:
+            period = fit
+        if edits != self._edits:                                     # un comando a mano nel frattempo: vince lui
             return
-        period, last = self._refine(o, period, self._onbeat(o, e, period, self._phase(o, period), c - n))
         beat = last + (c - n)                                        # punto dell'ultimo beat
         t_beat, p_samples = beat * HOP - BEAT_DELAY_MS * self.sr / 1000, period * HOP
-        self._update(t_beat, p_samples)
+        self._follow(t_beat) if manual else self._update(t_beat, p_samples)
 
     def _tempo(self, o):
         """Periodo del beat (in punti) dall'autocorrelazione, con le armoniche 2x e 4x; None se non si trova."""
@@ -179,7 +193,9 @@ class BeatTracker:
         j = h * L - 2 * h + int(np.argmax(acf[h * L - 2 * h:h * L + 2 * h + 1]))
         a, b, cc = acf[j - 1], acf[j], acf[j + 1]
         den = a - 2 * b + cc
-        peak = j + (0.5 * (a - cc) / den if den < 0 else 0.0)
+        peak = j + (min(max(0.5 * (a - cc) / den, -0.5), 0.5) if den < 0 else 0.0)   # picco sul bordo: niente salti
+        if not peak > 0:
+            return None, 0.0
         return peak / h, float(acf[L])
 
     def _phase(self, o, period, around=None, span=8.0):
@@ -207,7 +223,7 @@ class BeatTracker:
         pa, pp = peak(alt), peak(pos)
         flip = pa > pp
         if abs(pa - pp) < 0.05 * max(pa, pp) and self.status != "cerco":
-            t_ref, cur = self.grid
+            t_ref, cur, _ = self.grid
             g = (t_ref + BEAT_DELAY_MS * self.sr / 1000) / HOP - start  # un beat della griglia, in punti
             flip = 0.25 < ((pos - g) / (cur / HOP)) % 1.0 < 0.75          # pos a mezzo beat dalla griglia
         if flip:
@@ -232,7 +248,7 @@ class BeatTracker:
                 continue
             den = a - 2 * m + c
             js.append(-j)
-            ps.append(i + (0.5 * (a - c) / den if den < 0 else 0.0))
+            ps.append(i + (min(max(0.5 * (a - c) / den, -0.5), 0.5) if den < 0 else 0.0))
         js, ps = np.array(js, dtype=float), np.array(ps)
         for _ in range(2):
             if len(js) < 4:
@@ -247,15 +263,16 @@ class BeatTracker:
         return slope, cept
 
     def half(self):
-        """½: sposta la griglia di mezzo beat (se ha agganciato il levare)."""
-        t_ref, period = self.grid
-        self.grid = (t_ref + period / 2, period)
+        """½: sposta la griglia di mezzo beat (se ha agganciato il levare); le spie vanno avanti di mezzo beat."""
+        self._edits += 1
+        t_ref, period, nb = self.grid
+        self.grid = (t_ref + period / 2, period, nb + 1)
 
     def _update(self, t_beat, period):
-        t_ref, cur = self.grid
+        t_ref, cur, nb = self.grid
+        k = round((t_beat - t_ref) / cur)                            # t_beat = beat numero nb + k: il conto continua
         if self.status in ("auto", "tieni", "tap") and abs(period / cur - 1) < 0.02:
             # stesso tempo: corregge piano periodo e fase (niente salti)
-            k = round((t_beat - t_ref) / cur)
             pred = t_ref + k * cur
             err = (t_beat - pred + cur / 2) % cur - cur / 2
             if abs(err) > 0.025 * self.sr and self._jumps < 2:      # salto isolato: si conferma 3 volte
@@ -263,24 +280,57 @@ class BeatTracker:
                 return
             self._jumps = 0
             a = 0.7 if self.st[2] < 2 * self.n else 0.3              # finché la finestra si riempie: più svelto
-            self.grid = (pred + a * err, (1 - a) * cur + a * period)
+            self.grid = (pred + a * err, (1 - a) * cur + a * period, nb + k)
             self._pending = None
         else:
             # tempo nuovo (o primo aggancio): lo accetta solo se la stima successiva conferma
             if self._pending is not None and abs(period / self._pending - 1) < 0.02:
-                self.grid = (t_beat, period)
+                self.grid = (t_beat, period, nb + k)
                 self._pending = None
             else:
                 self._pending = period
                 if self.status != "cerco":
                     return
-                self.grid = (t_beat, period)
+                self.grid = (t_beat, period, nb + k)
         self.bpm = 60 * self.sr / self.grid[1]
         self.status = "auto"
+
+    def _follow(self, t_beat):
+        """BPM a mano (MAN): corregge piano solo la fase sul master, il tempo resta quello scelto."""
+        t_ref, cur, nb = self.grid
+        k = round((t_beat - t_ref) / cur)
+        pred = t_ref + k * cur
+        err = (t_beat - pred + cur / 2) % cur - cur / 2
+        if abs(err) > 0.025 * self.sr and self._jumps < 2:          # salto isolato: si conferma 3 volte
+            self._jumps += 1
+            return
+        self._jumps = 0
+        self.grid = (pred + 0.3 * err, cur, nb + k)
 
     def _hold(self):
         if self.status in ("auto", "tap"):
             self.status = "tieni"
+
+    def set_bpm(self, bpm):
+        """BPM scritti o regolati a mano (MAN): restano finché non torni ad AUTO; il beat segue ancora il master."""
+        if not BPM_MIN <= bpm <= BPM_MAX:
+            return
+        self._edits += 1
+        t_ref, cur, nb = self.grid
+        k = math.floor((self.st[2] * HOP - t_ref) / cur)             # dall'ultimo beat passato: il conto continua
+        self.grid = (t_ref + k * cur, 60 * self.sr / bpm, nb + k)
+        self.bpm = self.hint = bpm                                   # tornando ad AUTO cerca vicino a questi
+        self.status, self._pending, self._jumps = "man", None, 0
+
+    def nudge(self, step):
+        """Rotella del mouse sui BPM: ±step, sulla griglia di 0,1 come il display dei DJM (passa a MAN)."""
+        self.set_bpm(min(BPM_MAX, max(BPM_MIN, round(self.bpm + step, 1))))
+
+    def auto(self):
+        """Di nuovo AUTO dopo MAN: parte dai BPM scelti e li cambia solo se il master ne conferma altri."""
+        if self.status == "man":
+            self._edits += 1
+            self.status, self._pending, self._jumps = "auto", None, 0
 
     def tap(self, t):
         """TAP (t = campione dell'ingresso a cui corrisponde il colpo): dal 3° colpo fissa tempo e fase."""
@@ -288,8 +338,10 @@ class BeatTracker:
         self._taps = taps                                            # pausa di oltre 2 s: si ricomincia
         if len(taps) >= 3:
             period = float(np.median(np.diff(taps)))
-            if 60 * self.sr / 220 < period < 60 * self.sr / 50:
-                self.grid = (float(t), period)
+            if 60 * self.sr / BPM_MAX < period < 60 * self.sr / BPM_MIN:
+                self._edits += 1
+                t_ref, cur, nb = self.grid
+                self.grid = (float(t), period, nb + round((t - t_ref) / cur))
                 self.bpm = self.hint = 60 * self.sr / period
                 self.status, self._pending = "tap", None
 
@@ -297,9 +349,11 @@ class BeatTracker:
         """×2 / ÷2: corregge il tempo trovato al doppio o alla metà (anche la ricerca automatica si sposta)."""
         hint = self.hint * factor
         if 55 <= hint <= 230:
+            self._edits += 1
             self.hint = hint
-            t_ref, period = self.grid
-            self.grid = (t_ref, period / factor)
+            t_ref, period, nb = self.grid
+            k = math.floor((self.st[2] * HOP - t_ref) / period)      # dall'ultimo beat passato: il conto continua
+            self.grid = (t_ref + k * period, period / factor, nb + k)
             self.bpm = 60 * self.sr / self.grid[1]
             self._pending = None
 
@@ -451,15 +505,16 @@ class XPad:
         return self.held or self.rs[0] != 0.0 or bool(self.voices)
 
     @staticmethod
-    def _after(hit, t_ref, d):
+    def _after(hit, org, d):
         """Punto della griglia (attuale) dopo il colpo hit: segue gli aggiornamenti del tempo senza colpi doppi."""
-        nxt = t_ref + round((hit + d - t_ref) / d) * d
+        nxt = org + round((hit + d - org) / d) * d
         return nxt + d if nxt <= hit + d / 2 else nxt
 
     def process(self, x, clock, grid, held, sound, div, vol):
-        t_ref, beat = grid
+        t_ref, beat, nb = grid
         d = max(64.0, beat * DIVS[div])
-        nxt = t_ref + math.ceil((clock - t_ref) / d) * d                # prossima suddivisione (da questo blocco)
+        org = t_ref - (nb % DIVS[div]) * beat                           # griglia sui numeri dei beat: 2, 4… beat
+        nxt = org + math.ceil((clock - org) / d) * d                    # partono con la spia 1 e restano allineati
         if held and not self.held:                                      # pressione
             self.sound = sound
             if sound == "roll":
@@ -478,7 +533,7 @@ class XPad:
                         self.start, d, held, vol, self.fade)
         n = len(x)
         if self.next_hit >= 0 and div != self.div and not self.first:  # cambiata suddivisione: subito la nuova
-            self.next_hit = max(nxt, self._after(self.last_hit, t_ref, d))
+            self.next_hit = max(nxt, self._after(self.last_hit, org, d))
         self.div = div
         if self.next_hit >= 0:
             snd = sound if sound != "roll" else self.sound              # tra suoni di batteria si cambia al volo
@@ -490,7 +545,7 @@ class XPad:
                 if not held:
                     self.next_hit = -1.0
                     break
-                self.next_hit = self._after(hit, t_ref, d)
+                self.next_hit = self._after(hit, org, d)
         if self.voices:
             if out is x:
                 out = np.array(x, dtype=np.float32)
@@ -513,4 +568,4 @@ def warm_up():
     tr.feed(x)
     xp = XPad(sr, kit)
     for held, sound in ((True, "roll"), (False, "roll"), (True, "snare"), (False, "snare")):
-        xp.process(x, 0, (0.0, sr / 2), held, sound, DIVS.index(1 / 4), 0.8)
+        xp.process(x, 0, (0.0, sr / 2, 0.0), held, sound, DIVS.index(1 / 4), 0.8)
