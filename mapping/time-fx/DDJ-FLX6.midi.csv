@@ -1,5 +1,0 @@
-@file,1,DDJ-FLX6
-#name,function,type,input,deck1,deck2,deck3,deck4,output,deck1,deck2,deck3,deck4,option,comment
-# Time FX: tasti ON dei Merge FX -> "annulla Merge FX" (cosi i Merge FX non si accendono; i tasti li usa time_fx.py)
-MFX1Abort,MFX1On,Button,942E,,,,,,,,,,,Time FX kill SX
-MFX2Abort,MFX2On,Button,952E,,,,,,,,,,,Time FX kill DX

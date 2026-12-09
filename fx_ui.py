@@ -1,4 +1,4 @@
-"""GUI di Time FX: pannello stile sezione Beat FX dei mixer DJM (tkinter: leggera e già inclusa in Python).
+"""GUI di MergeFX+: pannello stile sezione Beat FX dei mixer DJM (tkinter: leggera e già inclusa in Python).
 
 Tutto è disegnato su un unico Canvas: schermo, tasti illuminati, manopole (fotogrammi con antialias
 calcolati con numpy) e meter. Ogni sezione FX ha due facce, TIME FX e X-PAD, scelte con un menu a tendina.
@@ -810,10 +810,10 @@ def _user32():
 
 
 class Overlay:
-    """Finestrella sempre in primo piano quando Time FX è ridotto a icona o coperto (es. da rekordbox a tutto schermo):
+    """Finestrella sempre in primo piano quando MergeFX+ è ridotto a icona o coperto (es. da rekordbox a tutto schermo):
     FX 1 e FX 2 con effetto, TIME o BEAT, LEVEL e stato ON, più BPM e spie del beat. Non prende il focus (tastiera
-    e mouse restano a rekordbox); si trascina dove vuoi (posizione ricordata); doppio clic = riapre Time FX;
-    clic destro = la nasconde finché non torni su Time FX."""
+    e mouse restano a rekordbox); si trascina dove vuoi (posizione ricordata); doppio clic = riapre MergeFX+;
+    clic destro = la nasconde finché non torni su MergeFX+."""
     OW, OH = 400, 92                 # misure a 100% (scalano come il pannello)
 
     def __init__(self, app):
@@ -829,7 +829,7 @@ class Overlay:
         font = font_maker(root, app.cv.S)
         F, name_font = app.fonts, font(DISPLAY_FONTS, 15)
         cv.rect(0, 0, self.OW - 1, self.OH - 1, fill=C["screen"], outline=C["screen_edge"])
-        cv.text(10, 12, "TIME FX", F["tag"], C["silk2"])
+        cv.text(10, 12, "MergeFX+", F["tag"], C["silk2"])
         self.leds = [cv.rect(64 + k * 12, 8, 72 + k * 12, 16, fill=C["off"]) for k in range(4)]
         self.bpm = cv.text(self.OW - 58, 12, "", F["label"], C["txt"], anchor="e")
         self.status = cv.text(self.OW - 10, 12, "", F["tag"], C["dim"], anchor="e")
@@ -856,9 +856,9 @@ class Overlay:
         cv.bind("<Button-3>", lambda e: self._dismiss())
 
     def sync(self, wanted):
-        """Ogni fotogramma: mostra/nasconde (wanted = Time FX nascosto e overlay acceso) e aggiorna."""
+        """Ogni fotogramma: mostra/nasconde (wanted = MergeFX+ nascosto e overlay acceso) e aggiorna."""
         if not wanted:
-            self.dismissed = False                                   # la prossima volta che Time FX sparisce ricompare
+            self.dismissed = False                                   # la prossima volta che MergeFX+ sparisce ricompare
         wanted = wanted and not self.dismissed
         if wanted != self.shown:
             self.shown = wanted
@@ -986,8 +986,8 @@ class App:
         self.knob_art = KnobArt(root, round(64 * S))
 
         # ---- intestazione ----
-        cv.text(20, 25, "TIME FX", F["title"], C["txt"])
-        cv.text(21, 47, "MERGE FX  ·  DDJ-FLX6", F["tag"], C["silk2"])
+        cv.text(20, 25, "MergeFX+", F["title"], C["txt"])
+        cv.text(21, 47, "DDJ-FLX6  ·  REKORDBOX", F["tag"], C["silk2"])
         rb = engine.rekordbox
         self.rb_led, self.rb_txt = self._status(190, "REKORDBOX", "rekordbox", rb.front if rb else lambda: None,
                                                 "REKORDBOX: clic per aprirlo o portarlo in primo piano")
@@ -1014,13 +1014,13 @@ class App:
         self._last = {}
         self.overlay_on = settings.data.get("overlay", True) is not False
         self.ov_button = LitButton(cv, 508, fy - 5, 92, 22, "OVERLAY", F["tag"], self._toggle_overlay,
-                                   "OVERLAY: quando Time FX è ridotto a icona o coperto (es. da rekordbox) compare una "
+                                   "OVERLAY: quando MergeFX+ è ridotto a icona o coperto (es. da rekordbox) compare una "
                                    "finestrella sempre in primo piano con FX 1 e FX 2 (trascinala; doppio clic = riapre "
-                                   "Time FX)", led="left")
+                                   "MergeFX+)", led="left")
         self.ov_button.set(self.overlay_on)
         self.overlay = Overlay(self)
 
-        root.title("Time FX")
+        root.title("MergeFX+")
         root.configure(bg=C["bg"])
         if root.resizable() != (0, 0):           # a finestra visibile Windows ridisegnerebbe la cornice (sfarfallio)
             root.resizable(False, False)
@@ -1115,13 +1115,13 @@ class App:
             iconic = self.root.state() == "iconic"
             if not iconic:
                 self._refresh()
-            self.overlay.sync(self.overlay_on and (iconic or self._covered()))   # Time FX non si vede: overlay
+            self.overlay.sync(self.overlay_on and (iconic or self._covered()))   # MergeFX+ non si vede: overlay
         finally:
             self.root.after(1000 // FPS, self._tick)
 
     def _covered(self):
         """Windows: un'altra applicazione in primo piano (es. rekordbox a tutto schermo) copre almeno metà di
-        Time FX. Le finestre di Time FX stesso (es. i BPM da scrivere), il desktop e la barra non contano."""
+        MergeFX+. Le finestre di MergeFX+ stesso (es. i BPM da scrivere), il desktop e la barra non contano."""
         if sys.platform != "win32":
             return False
         from ctypes import wintypes as wt
@@ -1149,7 +1149,7 @@ class App:
         self.settings.save()
 
     def restore(self):
-        """Doppio clic sull'overlay: riapre Time FX in primo piano."""
+        """Doppio clic sull'overlay: riapre MergeFX+ in primo piano."""
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
@@ -1214,7 +1214,7 @@ class App:
         elif e.state == "avvio":
             info, color = "Avvio audio... (al primo avvio compila gli effetti: qualche secondo)", C["amber"]
         elif rb is not None and rb.status == "non trovato":
-            info, color = "rekordbox non trovato in Program Files\\rekordbox: aprilo a mano (Time FX funziona lo stesso)", C["amber"]
+            info, color = "rekordbox non trovato in Program Files\\rekordbox: aprilo a mano (MergeFX+ funziona lo stesso)", C["amber"]
         else:
             info, color = self._legend(), C["silk2"]
         self._set(self.info_txt, text=info, fill=color)

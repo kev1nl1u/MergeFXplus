@@ -1,5 +1,6 @@
 # Installa una mappatura per DDJ-FLX6 + RMX-Lite, o con -Restore ripristina gli originali. Chiudi rekordbox prima!
 #   .\apply.ps1                  -> RMX Lite
+#   .\apply.ps1 -Profile MergeFX+ -> MergeFX+
 #   .\apply.ps1 -Profile time-knob -> Time Knob
 #   .\apply.ps1 -Restore         -> originali
 param([switch]$Restore, [string]$Profile = "")

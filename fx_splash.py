@@ -1,4 +1,4 @@
-"""Schermata di avvio di Time FX: stessa finestra (dimensioni, colori, caratteri) del pannello, così quando il
+"""Schermata di avvio di MergeFX+: stessa finestra (dimensioni, colori, caratteri) del pannello, così quando il
 pannello è pronto prende il suo posto senza salti. Mostra il logo, la barra che avanza a ogni fase del caricamento
 e lo stato di rekordbox (che si apre insieme). Solo tkinter: compare subito, prima di numpy, numba e dell'audio."""
 import math
@@ -76,8 +76,8 @@ class Splash:
         cv.create_rectangle(*p(258, 100, 662, 444), fill=C["screen"], outline=C["screen_edge"])
         self.logo = logo(root, round(84 * S), C["screen"])
         cv.create_image(*p(460, 176), image=self.logo)
-        cv.create_text(*p(460, 258), text="TIME FX", font=title, fill=C["txt"])
-        cv.create_text(*p(460, 296), text="MERGE FX  ·  DDJ-FLX6", font=sub, fill=C["dim"])
+        cv.create_text(*p(460, 258), text="MergeFX+", font=title, fill=C["txt"])
+        cv.create_text(*p(460, 296), text="DDJ-FLX6  ·  REKORDBOX", font=sub, fill=C["dim"])
         x0, x1, y = 300, 620, 344
         step = (x1 - x0 + 2) / SEGS
         self.segs = [cv.create_rectangle(*p(x0 + j * step, y, x0 + (j + 1) * step - 2, y + 10), fill=C["off"], width=0)
@@ -85,7 +85,7 @@ class Splash:
         self.text = cv.create_text(*p(460, 384), text="", font=small, fill=C["dim"])
         self.k = 0
         state = REKORDBOX.get(getattr(rekordbox, "status", None))
-        if state:                                    # rekordbox si apre insieme a Time FX
+        if state:                                    # rekordbox si apre insieme a MergeFX+
             label, color = state
             parts = ((None, 10), ("REKORDBOX", small.measure("REKORDBOX") / S), (label, status.measure(label) / S))
             x = 460 - (sum(wd for _, wd in parts) + 2 * 10) / 2

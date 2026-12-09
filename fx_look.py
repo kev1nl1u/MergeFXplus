@@ -1,4 +1,4 @@
-"""Aspetto di Time FX, comune alla finestra (fx_ui.py) e alla schermata di avvio (fx_splash.py): dimensioni,
+"""Aspetto di MergeFX+, comune alla finestra (fx_ui.py) e alla schermata di avvio (fx_splash.py): dimensioni,
 caratteri e colori. Solo tkinter (niente numpy): si carica subito, prima di tutto il resto."""
 import tkinter.font as tkfont
 

@@ -1,21 +1,21 @@
-r"""Time FX: effetti stile DJM sulle rotelle Merge FX della DDJ-FLX6, applicati all'audio di rekordbox.
+r"""MergeFX+: effetti stile DJM sulle rotelle Merge FX della DDJ-FLX6, applicati all'audio di rekordbox.
 
-rekordbox (uscita "CABLE In 16ch") -> VB-CABLE -> Time FX -> DDJ-FLX6 / casse PC   (effetti solo sul MASTER)
+rekordbox (uscita "CABLE In 16ch") -> VB-CABLE -> MergeFX+ -> DDJ-FLX6 / casse PC   (effetti solo sul MASTER)
 
 Due sezioni: rotella Merge FX sinistra = FX 1, destra = FX 2. Ognuna, a scelta nella finestra:
-  TIME FX   effetto audio stile DJM (echo 1 ms...):
-              rotella = LEVEL/DEPTH, SHIFT + rotella = TIME, SELEZIONE = preset TIME (1 -> 2 -> 3 -> 5 -> 10 ms),
-              ON = RELEASE FX (REVERB: l'eco sfuma in un riverbero | CUT: taglio secco)
+  TIME FX   effetti come i DJM (ECHO e DELAY da 1 ms, DUB ECHO, FILTER):
+              rotella = LEVEL/DEPTH, SHIFT + rotella = TIME, SELEZIONE = BEAT ▶ (SHIFT: BEAT ◀, da 1/16 a 1 ms),
+              ON = ON/OFF (spegnendo: RELEASE FX REVERB o CUT; DUB ECHO: mandata, tocca o tieni)
   X-PAD     come sull'RMX-1000: ROLL del master o KICK / SNARE / CLAP / HI-HAT a tempo (BPM dal master):
-              rotella = beat (1/1 ... 1/32), SHIFT + rotella = volume, SELEZIONE = suono, ON tenuto = suona
-Mappature rekordbox: mapping\apply.ps1 -Profile time-fx (tasti ON = "annulla Merge FX").
+              rotella = beat (16 ... 1/32), SHIFT + rotella = volume, SELEZIONE = suono, ON tenuto = suona
+Mappature rekordbox: mapping\apply.ps1 -Profile MergeFX+ (tasti ON = "annulla Merge FX").
 
 Apre anche rekordbox, se non è già aperto, e apre l'audio quando rekordbox è pronto.
 
-Uso:  Time FX.bat                  (finestra senza console; l'uscita audio si sceglie nel programma)
-      python time_fx.py [flx6|pc]  (forza l'uscita)
-      python time_fx.py --no-rekordbox   (non aprire rekordbox)
-      python time_fx.py --list     (elenca i dispositivi audio)
+Uso:  MergeFX+.bat                 (finestra senza console; l'uscita audio si sceglie nel programma)
+      python MergeFX+.py [flx6|pc]   (forza l'uscita)
+      python MergeFX+.py --no-rekordbox   (non aprire rekordbox)
+      python MergeFX+.py --list    (elenca i dispositivi audio)
 """
 import json
 import sys
@@ -23,8 +23,8 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 SETTINGS = APP_DIR / "settings.json"
-LOG = APP_DIR / "time_fx.log"
-TITLE = "Time FX"
+LOG = APP_DIR / "MergeFX+.log"
+TITLE = "MergeFX+"
 
 
 class Settings:
@@ -55,7 +55,7 @@ def single_instance():
     import ctypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = ctypes.c_void_p
-    single_instance.mutex = k32.CreateMutexW(None, False, "kev1nl1u.timefx")   # resta aperto fino all'uscita
+    single_instance.mutex = k32.CreateMutexW(None, False, "kev1nl1u.MergeFX+")   # resta aperto fino all'uscita
     if ctypes.get_last_error() != 183:                                          # ERROR_ALREADY_EXISTS
         return True
     u32 = ctypes.windll.user32
@@ -76,7 +76,7 @@ def windows_setup():
     except (AttributeError, OSError):
         pass
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("kev1nl1u.timefx")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("kev1nl1u.MergeFX+")
     except (AttributeError, OSError):
         pass
 
@@ -114,7 +114,7 @@ def main():
     rekordbox = Rekordbox()
     launch = "--no-rekordbox" not in sys.argv
     if launch:
-        rekordbox.launch()                   # subito: si carica mentre si carica Time FX
+        rekordbox.launch()                   # subito: si carica mentre si carica MergeFX+
     settings = Settings(SETTINGS)
 
     import tkinter as tk

@@ -1,4 +1,4 @@
-"""Motore di Time FX: sezioni FX (stato dei comandi), audio (cavo virtuale -> effetti -> uscita) e FLX6 (MIDI).
+"""Motore di MergeFX+: sezioni FX (stato dei comandi), audio (cavo virtuale -> effetti -> uscita) e FLX6 (MIDI).
 
 Ogni rotella Merge FX è una sezione in modo TIME FX (effetto audio stile DJM) o X-PAD (roll e batteria a tempo,
 vedi fx_xpad.py).  Thread: audio (callback PortAudio), servizio audio (avvio/riavvio/controlli), MIDI (FLX6), GUI.

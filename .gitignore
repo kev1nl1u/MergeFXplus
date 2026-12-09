@@ -4,9 +4,10 @@ __pycache__/
 *.nbc
 sniff.log
 
-# Time FX: impostazioni e log della macchina
+# MergeFX+: impostazioni e log della macchina
 settings.json
 settings.tmp
+MergeFX+.log
 time_fx.log
 samples/
 

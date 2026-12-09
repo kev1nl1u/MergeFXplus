@@ -1,4 +1,4 @@
-"""Effetti audio di Time FX (DSP con kernel numba, senza scipy: meno RAM e avvio più rapido).
+"""Effetti audio di MergeFX+ (DSP con kernel numba, senza scipy: meno RAM e avvio più rapido).
 
 Effetti allineati ai mixer DJM (manuali DJM-A9 e DJM-V10), sul master:
   ECHO e DELAY (Beat FX: TIME 1-4000 ms o BEAT 1/16-16, bande FX FREQUENCY; rekordbox non scende sotto 10 ms),

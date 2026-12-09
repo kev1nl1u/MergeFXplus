@@ -1,6 +1,6 @@
-"""rekordbox insieme a Time FX: trova l'installazione, lo apre e si accorge di quando è pronto o viene riavviato.
+"""rekordbox insieme a MergeFX+: trova l'installazione, lo apre e si accorge di quando è pronto o viene riavviato.
 
-L'audio di Time FX va aperto DOPO che rekordbox ha aperto il cavo virtuale (se rekordbox parte dopo, dal cavo
+L'audio di MergeFX+ va aperto DOPO che rekordbox ha aperto il cavo virtuale (se rekordbox parte dopo, dal cavo
 arriva silenzio finché non si riapre l'audio): per questo AudioEngine aspetta che qui risulti "pronto".
 Solo Windows (ctypes, nessuna dipendenza); altrove rekordbox risulta sempre "non trovato".
 """
@@ -91,15 +91,15 @@ def main_window(pids):
 
 
 class Rekordbox:
-    """Stato di rekordbox per Time FX.  status: "spento" | "avvio" | "pronto" | "non trovato".
+    """Stato di rekordbox per MergeFX+.  status: "spento" | "avvio" | "pronto" | "non trovato".
 
     poll() va chiamato ogni ~2 s (dal thread di servizio dell'audio): restituisce True quando rekordbox
-    è appena diventato pronto (aperto ora o riaperto), cioè quando l'audio di Time FX va (ri)aperto."""
+    è appena diventato pronto (aperto ora o riaperto), cioè quando l'audio di MergeFX+ va (ri)aperto."""
 
     def __init__(self):
         self.path = find_rekordbox()
         self.status = "spento" if self.path else "non trovato"
-        self._launched = None                  # quando lo ha aperto Time FX
+        self._launched = None                  # quando lo ha aperto MergeFX+
         self._ready_at = None                  # quando sarà "pronto" (finestra vista + READY_DELAY_S)
 
     @property
@@ -118,7 +118,7 @@ class Rekordbox:
             self.status = "non trovato"
             return
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        try:                                   # fuori dal job di Time FX: chiudendo Time FX rekordbox resta aperto
+        try:                                   # fuori dal job di MergeFX+: chiudendo MergeFX+ rekordbox resta aperto
             subprocess.Popen([self.path], cwd=os.path.dirname(self.path), creationflags=flags | 0x01000000)
         except OSError:
             try:
