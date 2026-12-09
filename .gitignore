@@ -4,6 +4,12 @@ __pycache__/
 *.nbc
 sniff.log
 
+# Time FX: impostazioni e log della macchina
+settings.json
+settings.tmp
+time_fx.log
+samples/
+
 # backup locali delle mappature rekordbox e impostazioni della macchina
 mapping/*.original
 mapping/loopmidi-autostart.txt

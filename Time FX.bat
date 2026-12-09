@@ -1,6 +1,5 @@
 @echo off
-title Time FX
+rem Time FX: finestra senza console. Uscita audio, effetti e posizione si scelgono nel programma (e restano salvati).
+rem Per forzare l'uscita: aggiungi flx6 oppure pc dopo time_fx.py
 cd /d "%~dp0"
-rem Uscita: "flx6" (casse sul master della FLX6) oppure "pc" (casse del PC)
-python -W ignore time_fx.py flx6
-pause
+start "" pythonw -W ignore time_fx.py %*
