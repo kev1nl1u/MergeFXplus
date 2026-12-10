@@ -46,13 +46,15 @@ Each Merge FX knob becomes an effect section with two modes:
 
 ### 1. Install (once)
 Windows 11 24H2 or later, Python 3.13, `pip install -r requirements.txt`, the **VB-CABLE** virtual cable, rekordbox
-audio output on **CABLE In 16ch**, and the `MergeFX+` mapping profile (so the real Merge FX never turns on).
+audio output on **CABLE In 16ch** (master on channels 1/2, headphones on 3/4), and the `MergeFX+` mapping profile
+(so the real Merge FX never turns on).
 Step by step: [Installation](#installation).
 
 ```
-rekordbox ──(audio output "CABLE In 16ch")──► VB-CABLE ──► MergeFX+ ──► DDJ-FLX6 master (or PC audio)
-                                                                ▲
-                         DDJ-FLX6 ──(MIDI: Merge FX knobs/buttons)┘
+rekordbox ──(audio output "CABLE In 16ch": master 1/2, headphones 3/4)──► VB-CABLE ──► MergeFX+
+                                                                                          │
+     DDJ-FLX6 master 1/2 (with the effects) and headphones 3/4 (rekordbox CUE) ◄──────────┤  (or PC audio)
+     DDJ-FLX6 ──(MIDI: Merge FX knobs/buttons)────────────────────────────────────────────┘
 ```
 
 ### 2. Start
@@ -257,6 +259,8 @@ class-compliant audio driver, without the Pioneer ASIO).
 4. **rekordbox → Preferences → Audio**:
    - output device: **CABLE In 16ch (VB-Audio Virtual Cable)**
    - Master Output: **Output channel 1 / 2**
+   - Headphones Output: **Output channel 3 / 4** (MergeFX+ sends them to the FLX6 headphones, so CUE works;
+     the effects are on the master only)
 5. **FLX6 mapping** (the Merge FX ON buttons become "abort Merge FX", so rekordbox never turns the real Merge FX on):
    close rekordbox, then
    ```
@@ -336,6 +340,8 @@ Audio and controller, at the top of `fx_engine.py`:
 |---|---|---|
 | `OUTPUTS` | flx6, pc | selectable outputs (device, host API, channels, exclusive, sample rate) |
 | `BLOCK` | 128 | samples per block (~2.9 ms) |
+| `IN_CHANNELS` | 4 | channels read from the cable: 1/2 master, 3/4 rekordbox headphones (a 2-channel cable also works: headphones = master) |
+| `HEADPHONES_FALLBACK` | True | FLX6: until rekordbox sends something on the headphone channels of the cable, the headphones get the master |
 | `LEVEL_TURNS` | 0.5 | knob turns for 0 → 100% (TIME FX; FILTER: from the center to one end); SHIFT: 1 turn = the whole TIME |
 | `HOLD_S` | 0.3 | DUB ECHO: ON held longer than this = send only while pressed |
 | `CENTER_DETENT` | 0.03 | FILTER: dead zone in the middle of the knob (3% of the travel ≈ 5°) |
@@ -432,6 +438,11 @@ MergeFX+ was born. Profile: `mapping\apply.ps1 -Profile time-knob`.
   if rekordbox is reopened.
 - **rekordbox doesn't open** → red REKORDBOX light "NOT FOUND": it isn't in `Program Files\rekordbox\<version>`;
   open it by hand (MergeFX+ follows it anyway).
+- **The headphones always play the master / CUE doesn't work** → in rekordbox set Headphones Output to
+  **Output channel 3 / 4** of CABLE In 16ch (see [Installation](#installation)). Until something arrives on those
+  channels, MergeFX+ puts the master in the headphones, so they're never silent; hover the AUDIO light to see where
+  the headphones come from ("headphones: rekordbox CUE" or "headphones: master"). The headphone mix is rekordbox's,
+  so the master you hear there doesn't have the MergeFX+ effects.
 - **Distortion / glitches with the PC speakers** → use 48 kHz (already set in the `pc` profile).
 - **Rare small clicks** → the clocks of VB-CABLE and of the output card drift; the buffer drops a block now and then
   (DROPS counter at the bottom right).

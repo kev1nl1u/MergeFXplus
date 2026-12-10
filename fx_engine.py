@@ -23,13 +23,13 @@ from midi_io import mido
 BLOCK = 128                      # ~2,9 ms
 IN_API = "Windows WDM-KS"        # cavo virtuale
 IN_DEV = "CABLE Output"          # lato "uscita" del cavo virtuale (rekordbox scrive su "CABLE In 16ch")
-IN_CHANNELS = 2                  # dal cavo: master 1/2 (cuffie 3/4 se un giorno servono: metti 4)
+IN_CHANNELS = 4                  # dal cavo: 1/2 master, 3/4 cuffie di rekordbox (Headphones Output = canali 3/4)
 OUTPUTS = {
     # nome: (etichetta, parte del nome dispositivo, host API, canali, WASAPI esclusivo, frequenza)
     "flx6": ("DDJ-FLX6", "DDJ-FLX6", "Windows WASAPI", 4, False, 44100),   # FLX6: solo condiviso 4 canali 44,1 kHz
     "pc":   ("PC AUDIO", "Realtek", "Windows WASAPI", 2, True, 48000),     # casse del PC: esclusivo 48 kHz
 }
-MASTER_ALSO_ON_34 = True         # FLX6: copia il master anche su 3/4 (cuffie) se non usi le cuffie
+HEADPHONES_FALLBACK = True       # FLX6: finché da rekordbox non arriva niente sui canali cuffie del cavo, in cuffia il master
 RETRY_S = 5                      # dispositivo assente / audio fermo: riprova ogni RETRY_S secondi
 STALL_S = 1.5                    # nessun blocco dal cavo per STALL_S secondi = audio fermo
 
@@ -331,6 +331,8 @@ class AudioEngine:
         self.profile = None
         self.state, self.error, self.fx_error = "stop", "", ""
         self.route = ""                       # nomi dei dispositivi aperti
+        self.hp_live = False                  # FLX6: cuffie di rekordbox in arrivo dal cavo (3/4), altrimenti il master
+        self._in_ch = self._out_ch = 2
         self.latency_ms = 0.0
         self.peak_in = self.peak_out = 0.0    # picchi dall'ultima lettura (li azzera la GUI)
         self.drops = self.underruns = 0
@@ -452,14 +454,18 @@ class AudioEngine:
             if not self._fresh:
                 sd._terminate(); sd._initialize()   # rilegge i dispositivi (FLX6 ricollegata, rekordbox riavviato...)
             self._fresh = False
-            i_in = find_device(IN_DEV, "input", IN_API, IN_CHANNELS)
+            try:
+                i_in, in_ch = find_device(IN_DEV, "input", IN_API, IN_CHANNELS), IN_CHANNELS
+            except RuntimeError:                 # cavo a 2 canali: niente cuffie da rekordbox (in cuffia il master)
+                i_in, in_ch = find_device(IN_DEV, "input", IN_API, 2), 2
             i_out = find_device(dev, "output", api, out_ch)
             kit = self._load_kit(sr)
             for u in self.units:
                 u.prepare(sr, kit)
             self.tracker.reset(sr)
             self._clock, self._mark = 0, None
-            self._out_ch, self._sr = out_ch, sr
+            self._in_ch, self._out_ch, self._sr = in_ch, out_ch, sr
+            self.hp_live = False                 # cuffie di rekordbox arrivate dal cavo (3/4): da lì seguono il CUE
             self._fifo = collections.deque()     # due flussi separati (WDM-KS non fa duplex tra dispositivi diversi)
             self._buffered = 0
             self._blk_in = self._blk_out = BLOCK
@@ -467,7 +473,7 @@ class AudioEngine:
             self.drops = self.underruns = 0
             self._t_in = time.monotonic()
             kw = dict(samplerate=sr, blocksize=BLOCK, dtype="float32", latency="low")
-            si = sd.InputStream(device=i_in, channels=IN_CHANNELS, callback=self._in_cb, **kw)
+            si = sd.InputStream(device=i_in, channels=in_ch, callback=self._in_cb, **kw)
             self._streams = (si,)
             so = sd.OutputStream(device=i_out, channels=out_ch, callback=self._out_cb,
                                  extra_settings=sd.WasapiSettings(exclusive=True) if exclusive else None, **kw)
@@ -532,8 +538,6 @@ class AudioEngine:
         self._clock += frames
         self._mark = (clock, now)
         out = np.zeros((frames, self._out_ch), dtype=np.float32)
-        c = min(IN_CHANNELS, self._out_ch)
-        out[:, :c] = indata[:, :c]
         x = indata[:, :2]
         try:
             self.tracker.feed(x)                 # il tempo si ricava dal master pulito
@@ -546,9 +550,15 @@ class AudioEngine:
                 traceback.print_exc()
             x = indata[:, :2]
         out[:, :2] = x
-        if MASTER_ALSO_ON_34 and self._out_ch >= 4:
-            out[:, 2:4] = out[:, :2]
-        self.peak_in = max(self.peak_in, float(np.abs(indata).max()))
+        if self._out_ch >= 4:                    # FLX6: canali 3/4 = cuffie
+            if self._in_ch >= 4:
+                hp = indata[:, 2:4]              # cuffie di rekordbox (CUE / MIX), senza gli effetti del master
+                if not self.hp_live and hp.any():
+                    self.hp_live = True
+                out[:, 2:4] = hp if self.hp_live or not HEADPHONES_FALLBACK else out[:, :2]
+            elif HEADPHONES_FALLBACK:
+                out[:, 2:4] = out[:, :2]
+        self.peak_in = max(self.peak_in, float(np.abs(indata[:, :2]).max()))
         with self._lock:
             self._blk_in = max(self._blk_in, frames)
             self._fifo.append(out)
