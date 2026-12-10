@@ -18,17 +18,19 @@ Usage:  MergeFX+.bat                      (window without console; the audio out
         python MergeFX+.py --list         (list the audio devices)
 """
 import json
+import shutil
 import sys
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
-SETTINGS = APP_DIR / "settings.json"
-LOG = APP_DIR / "MergeFX+.log"
+from fx_paths import APP_DIR, DATA_DIR
+
+SETTINGS = DATA_DIR / "settings.json"        # dati dell'utente: restano anche quando il programma si aggiorna
+LOG = DATA_DIR / "MergeFX+.log"
 TITLE = "MergeFX+"
 
 
 class Settings:
-    """Impostazioni ricordate tra un avvio e l'altro (settings.json accanto al programma)."""
+    """Impostazioni ricordate tra un avvio e l'altro (settings.json nei dati dell'utente)."""
 
     def __init__(self, path):
         self.path = path
@@ -97,20 +99,53 @@ def place(root, xy):
     root.geometry(f"+{x}+{y}")
 
 
+def selftest(out):
+    """Prova della build (GitHub Actions, senza finestra né audio): import di tutto, effetti compilati, PortAudio e
+    MIDI inizializzati. Scrive il risultato in out; 0 = tutto bene."""
+    import traceback
+    lines = []
+    try:
+        import numba
+        import numpy
+        import sounddevice as sd
+        import fx_mapping, fx_ui, fx_update  # noqa: F401
+        from fx_effects import warm_up
+        from fx_xpad import warm_up as xpad_warm_up
+        from midi_io import mido
+        warm_up()
+        xpad_warm_up()
+        lines += [f"numpy {numpy.__version__}, numba {numba.__version__}", sd.get_portaudio_version()[1],
+                  f"audio devices: {len(sd.query_devices())}", f"midi inputs: {mido.get_input_names()}"]
+        ok = True
+    except Exception:
+        lines.append(traceback.format_exc())
+        ok = False
+    Path(out).write_text("\n".join(["OK" if ok else "FAILED"] + lines) + "\n", encoding="utf-8")
+    return 0 if ok else 1
+
+
 def main():
     if "--list" in sys.argv:
         import sounddevice as sd
         print(sd.query_devices())
-        return
+        return 0
+    if "--selftest" in sys.argv:
+        i = sys.argv.index("--selftest")
+        return selftest(sys.argv[i + 1] if i + 1 < len(sys.argv) else DATA_DIR / "selftest.txt")
     if sys.stderr is None:                   # pythonw (niente console): errori nel log
         sys.stderr = sys.stdout = open(LOG, "a", encoding="utf-8", buffering=1)
     import faulthandler
     faulthandler.enable(sys.stderr)
     if not single_instance():
-        return
+        return 0
     sys.setswitchinterval(0.001)             # il thread audio riprende subito il GIL (GUI e MIDI non lo trattengono)
     windows_setup()
-    from fx_rekordbox import Rekordbox
+    old = APP_DIR / "settings.json"          # versioni dai sorgenti: impostazioni accanto al programma
+    if DATA_DIR != APP_DIR and not SETTINGS.exists() and old.exists():
+        shutil.copy2(old, SETTINGS)
+    import fx_mapping
+    from fx_rekordbox import Rekordbox, rekordbox_pids
+    fx_mapping.ensure(bool(rekordbox_pids()))   # tasti ON dei Merge FX: va fatto prima che rekordbox si apra
     rekordbox = Rekordbox()
     launch = "--no-rekordbox" not in sys.argv
     if launch:
@@ -162,7 +197,8 @@ def main():
         root.mainloop()
     except KeyboardInterrupt:
         app.close()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -13,12 +13,17 @@ import os
 import sys
 import time
 import tkinter as tk
+import webbrowser
 from tkinter import simpledialog
 
 import numpy as np
 
+import fx_mapping
 from fx_effects import EFFECTS
 from fx_engine import OUTPUTS, SAMPLES
+from fx_paths import FROZEN
+from fx_update import Updater, run_installer
+from fx_version import VERSION
 from fx_look import DISPLAY_FONTS, LABEL_FONTS, C, H, W, font_maker, window_scale   # colori, caratteri, dimensioni
 from fx_xpad import DIV_LABELS, DIVS, SOUND_LABELS, SOUNDS
 
@@ -994,6 +999,7 @@ class App:
 
         # ---- intestazione ----
         cv.text(20, 25, "MergeFX+", F["title"], C["txt"])
+        cv.text(20 + F["title"].measure("MergeFX+") / cv.S + 7, 29, f"v{VERSION}", F["tag"], C["silk2"])
         cv.text(21, 47, "DDJ-FLX6  ·  REKORDBOX", F["tag"], C["silk2"])
         rb = engine.rekordbox
         self.rb_led, self.rb_txt = self._status(190, "REKORDBOX", "rekordbox", rb.front if rb else lambda: None,
@@ -1017,7 +1023,14 @@ class App:
         cv.text(256, fy + 7, "OUT", F["silk"], C["silk2"])
         self.meter_out = Meter(cv, 290, fy + 2, 190, 10)
         self.stats_txt = cv.text(W - 20, fy + 7, "", F["small"], C["silk2"], anchor="e")
-        self.info_txt = cv.text(20, fy + 32, "", F["small"], C["silk2"])
+        self.info_txt = cv.text(20, fy + 32, "", F["small"], C["silk2"], tags=("info",))
+        self._info_link = None                                       # pagina da aprire con un clic sulla riga
+        cv.tag_bind("info", "<Button-1>", lambda e: self._info_link and webbrowser.open(self._info_link))
+        cv.tag_bind("info", "<Enter>", lambda e: cv.config(cursor="hand2" if self._info_link else ""))
+        cv.tag_bind("info", "<Leave>", lambda e: cv.config(cursor=""))
+        self._heard = False                                          # arrivato audio da rekordbox (da quando è aperto)
+        self.updater = Updater(FROZEN or os.environ.get("MERGEFX_UPDATE_CHECK") == "1")   # dai sorgenti: git
+        self.up_button, self._up_fy = None, fy
         self._last = {}
         self.overlay_on = settings.data.get("overlay", True) is not False
         self.ov_button = LitButton(cv, 508, fy - 5, 92, 22, "OVERLAY", F["tag"], self._toggle_overlay,
@@ -1203,13 +1216,36 @@ class App:
 
         peak_in, peak_out = e.peak_in, e.peak_out
         e.peak_in = e.peak_out = 0.0
+        if peak_in > 1e-4:
+            self._heard = True
         self.meter_in.push(peak_in if e.state == "ok" else 0.0)
         self.meter_out.push(peak_out if e.state == "ok" else 0.0)
         self._set(self.stats_txt, text=f"UNDERRUNS {e.underruns}   ·   DROPS {e.drops}" if e.state == "ok" else "")
 
+        # aggiornamento (solo exe): tasto UPDATE; scaricato l'installer, lo avvia e si chiude (lui riapre MergeFX+)
+        up = self.updater
+        if up.state == "ready":
+            up.state = "installing"
+            run_installer(up.path)
+            self.close()
+            return
+        if up.state in ("available", "downloading"):
+            if self.up_button is None:
+                self.up_button = LitButton(self.cv, 612, self._up_fy - 5, 120, 22, "", self.fonts["tag"], up.download,
+                                           f"New version {up.info['version']}: click to download and install it "
+                                           "(MergeFX+ closes and reopens by itself)", led="left")
+                self.up_button.set(True)
+            self._set(self.up_button.label,
+                      text="DOWNLOADING..." if up.state == "downloading" else f"UPDATE {up.info['version']}")
+
         # riga informazioni: suggerimento sotto il mouse > errori > avvisi > legenda comandi
+        link = None
         if self._hint:
             info, color = self._hint, C["txt"]
+        elif e.state == "errore" and "CABLE Output" in e.error:
+            info, color = ("VB-CABLE not found: it carries rekordbox's audio to MergeFX+. Click here to download it "
+                           "(free), install it and restart Windows", C["red"])
+            link = "https://vb-audio.com/Cable/"
         elif e.state == "errore":
             info, color = f"AUDIO: {e.error}  —  retrying in a few seconds", C["red"]
         elif e.fx_error:
@@ -1226,6 +1262,17 @@ class App:
             info, color = "Starting audio... (on the very first start the effects are compiled: a few seconds)", C["amber"]
         elif rb is not None and rb.status == "non trovato":
             info, color = "rekordbox not found in Program Files\\rekordbox: open it by hand (MergeFX+ works anyway)", C["amber"]
+        elif up.state == "error":
+            info, color = f"Update not downloaded ({up.error}): click here for the download page", C["amber"]
+            link = up.info["page"] if up.info else None
+        elif fx_mapping.STATUS == "pending":
+            info, color = ("FLX6 mapping not installed yet (rekordbox was already open): close rekordbox and MergeFX+, "
+                           "then start MergeFX+ again"), C["amber"]
+        elif (e.state == "ok" and not self._heard and (rb is None or rb.status == "pronto")
+              and time.monotonic() - e._ok_since > 20):
+            info, color = ("No audio from rekordbox yet: in rekordbox Preferences > Audio choose CABLE In 16ch "
+                           "(Master Output 1/2, Headphones Output 3/4)"), C["amber"]
         else:
             info, color = self._legend(), C["silk2"]
+        self._info_link = link
         self._set(self.info_txt, text=info, fill=color)

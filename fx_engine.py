@@ -15,6 +15,7 @@ import traceback
 import numpy as np
 import sounddevice as sd
 
+import fx_paths
 from fx_effects import EFFECTS, warm_up
 from fx_xpad import DIVS, OLD_DIVS, SOUNDS, BeatTracker, XPad, load_kit, warm_up as xpad_warm_up
 from midi_io import mido
@@ -43,7 +44,7 @@ CENTER_DETENT = 0.03             # FILTER: "scatto" al centro (spento), come la 
 
 
 # ---------------- X-PAD ----------------
-SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")   # kick.wav, snare.wav, clap.wav, hihat.wav
+SAMPLES = str(fx_paths.SAMPLES)   # kick.wav, snare.wav, clap.wav, hihat.wav (in %APPDATA%\\MergeFX+\\samples)
 XPAD_TICKS_PER_STEP = 120        # rotella: scatti per passare alla suddivisione successiva (10 in ½ giro)
 HOLD_S = 0.3                     # DUB ECHO: ON tenuto più di così = manda solo finché è premuto (tocco = apre/chiude)
 RENAMED = {"DUB THROW": "DUB ECHO"}   # effetti salvati con il nome di prima

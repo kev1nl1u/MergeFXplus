@@ -17,3 +17,8 @@ mapping/loopmidi-autostart.txt
 
 # Windows upgrade scripts/backups (not part of the project)
 upgrade/
+
+# build dell'exe e dell'installer (PyInstaller, Inno Setup); l'icona la genera packaging/make_icon.py
+build/
+dist/
+packaging/MergeFX+.ico

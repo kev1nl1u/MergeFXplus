@@ -6,6 +6,7 @@ import sys
 import tkinter as tk
 
 from fx_look import DISPLAY_FONTS, LABEL_FONTS, C, H, W, font_maker, window_scale
+from fx_version import VERSION
 
 SEGS = 30                        # segmenti della barra di caricamento
 REKORDBOX = {"avvio": ("OPENING", "amber"), "pronto": ("ALREADY OPEN", "ok"), "non trovato": ("NOT FOUND", "red")}
@@ -77,7 +78,7 @@ class Splash:
         self.logo = logo(root, round(84 * S), C["screen"])
         cv.create_image(*p(460, 176), image=self.logo)
         cv.create_text(*p(460, 258), text="MergeFX+", font=title, fill=C["txt"])
-        cv.create_text(*p(460, 296), text="DDJ-FLX6  ·  REKORDBOX", font=sub, fill=C["dim"])
+        cv.create_text(*p(460, 296), text=f"DDJ-FLX6  ·  REKORDBOX  ·  v{VERSION}", font=sub, fill=C["dim"])
         x0, x1, y = 300, 620, 344
         step = (x1 - x0 + 2) / SEGS
         self.segs = [cv.create_rectangle(*p(x0 + j * step, y, x0 + (j + 1) * step - 2, y + 10), fill=C["off"], width=0)
