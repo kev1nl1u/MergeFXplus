@@ -1,5 +1,5 @@
 @file,1,DDJ-FLX6
 #name,function,type,input,deck1,deck2,deck3,deck4,output,deck1,deck2,deck3,deck4,option,comment
-# MergeFX+: tasti ON dei Merge FX -> "annulla Merge FX" (cosi i Merge FX non si accendono; i tasti li usa MergeFX+.py)
-MFX1Abort,MFX1On,Button,942E,,,,,,,,,,,MergeFX+ kill SX
-MFX2Abort,MFX2On,Button,952E,,,,,,,,,,,MergeFX+ kill DX
+# MergeFX+: Merge FX ON buttons -> "abort Merge FX" (so the real Merge FX never turns on; MergeFX+.py uses the buttons)
+MFX1Abort,MFX1On,Button,942E,,,,,,,,,,,MergeFX+ kill L
+MFX2Abort,MFX2On,Button,952E,,,,,,,,,,,MergeFX+ kill R

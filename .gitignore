@@ -4,16 +4,16 @@ __pycache__/
 *.nbc
 sniff.log
 
-# MergeFX+: impostazioni e log della macchina
+# MergeFX+: this machine's settings and logs
 settings.json
 settings.tmp
 MergeFX+.log
 time_fx.log
 samples/
 
-# backup locali delle mappature rekordbox e impostazioni della macchina
+# local backups of the rekordbox mappings and machine settings
 mapping/*.original
 mapping/loopmidi-autostart.txt
 
-# script/backup per l'aggiornamento di Windows (non fanno parte del progetto)
+# Windows upgrade scripts/backups (not part of the project)
 upgrade/

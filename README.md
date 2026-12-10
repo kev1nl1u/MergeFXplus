@@ -1,417 +1,481 @@
-# merge-fx-to-time-fx
+# MergeFX+
 
-Trasforma le rotelle **Merge FX** della **Pioneer DDJ-FLX6** in effetti stile mixer **DJM** per **rekordbox**,
-senza modificare rekordbox: un programma Python esterno legge il controller via MIDI ed elabora l'audio.
+DJM-style effects on the **Merge FX** knobs of the **Pioneer DDJ-FLX6**, for **rekordbox**, without modifying
+rekordbox: an external Python program reads the controller over MIDI and processes rekordbox's audio.
 
-> **Stato attuale: Time FX con finestra stile sezione Beat FX dei DJM, due modi per rotella**
-> - **TIME FX**: effetti allineati ai mixer **DJM-A9 / DJM-V10** (range, comandi, nomi), sul master.
->   **ECHO** e **DELAY** come i Beat FX (TIME 1–4000 ms o BEAT 1/16–16, bande FX FREQUENCY) con il *time* cortissimo
->   (≈1 ms) del tipico suono metallico/"robotico" dei build-up di Tiësto / Garrix, che rekordbox non fa (si ferma a 10 ms);
->   **DUB ECHO** come le Send FX del V10; **FILTER** come il Color FX, ma su tutto il master.
-> - **X-PAD**: come l'X-PAD dell'RMX-1000: ROLL del master e KICK / SNARE / CLAP / HI-HAT a tempo, finché tieni ON
->   (il tempo lo ricava dal master: rekordbox non manda i BPM).
+![MergeFX+: ECHO (Beat FX) for the build-up on FX 1, DUB ECHO (Send FX) tail on FX 2](docs/screenshot-timefx.png)
 
----
+Each Merge FX knob becomes an effect section with two modes:
 
-## Indice
-- [Perché un programma esterno](#perché-un-programma-esterno)
-- [Time FX (attivo)](#time-fx-attivo)
-- [Modo TIME FX](#modo-time-fx)
-- [Modo X-PAD](#modo-x-pad)
-- [Installazione](#installazione)
-- [Uso](#uso)
-- [Parametri](#parametri)
-- [Aggiungere un effetto](#aggiungere-un-effetto)
-- [Leggerezza](#leggerezza)
-- [Altri strumenti (in pausa)](#altri-strumenti-in-pausa)
-- [Cosa abbiamo scoperto](#cosa-abbiamo-scoperto)
-- [Problemi noti / risoluzione](#problemi-noti--risoluzione)
-- [Struttura del repository](#struttura-del-repository)
-- [Prossimi passi](#prossimi-passi)
+- **TIME FX**: effects aligned with the **DJM-A9 / DJM-V10** mixers (ranges, controls, names), on the master.
+  **ECHO** and **DELAY** like the Beat FX (TIME 1–4000 ms or BEAT 1/16–16, FX FREQUENCY bands), including the
+  ultra-short ≈1 ms time behind the metallic, "robotic" build-up sound of Tiësto / Garrix, which rekordbox can't do
+  (its echo stops at 10 ms); **DUB ECHO** like the V10 Send FX; **FILTER** like the Color FX, but on the whole master.
+- **X-PAD**: like the RMX-1000 X-PAD: ROLL of the master and KICK / SNARE / CLAP / HI-HAT in time while you hold ON
+  (the tempo is detected from the master: rekordbox doesn't send its BPM).
 
 ---
 
-## Perché un programma esterno
+## Contents
+- [How to use](#how-to-use)
+  - [1. Install (once)](#1-install-once)
+  - [2. Start](#2-start)
+  - [3. The window](#3-the-window)
+  - [4. Playing the effects from the FLX6](#4-playing-the-effects-from-the-flx6)
+  - [5. The "Garrix" build-up](#5-the-garrix-build-up)
+  - [6. X-PAD](#6-x-pad)
+  - [7. Tempo (BPM)](#7-tempo-bpm)
+  - [8. Overlay](#8-overlay)
+- [Why an external program](#why-an-external-program)
+- [TIME FX mode in detail](#time-fx-mode-in-detail)
+- [X-PAD mode in detail](#x-pad-mode-in-detail)
+- [Installation](#installation)
+- [Usage and command line](#usage-and-command-line)
+- [Parameters](#parameters)
+- [Adding an effect](#adding-an-effect)
+- [Lightweight](#lightweight)
+- [Other tools (paused)](#other-tools-paused)
+- [What we found out](#what-we-found-out)
+- [Troubleshooting](#troubleshooting)
+- [Repository layout](#repository-layout)
+- [Roadmap](#roadmap)
 
-rekordbox non ha un'API per plugin/mod, e:
+---
 
-- le rotelle Merge FX della FLX6 sono marcate `RO` nella mappatura di base: **non si possono riassegnare** dal MIDI Learn né dal file utente;
-- l'echo dei Beat FX di rekordbox, anche comandato con `FXnAdjustTime`, **non scende sotto 10 ms**: il suono "1 ms" dei DJM non si può ottenere dentro rekordbox;
-- rekordbox **non comunica** ai controller né i BPM né i ms del time (solo l'indice del beat, `FXnBeatMultiplier`).
+## How to use
 
-Quindi: il controller viene letto direttamente (Windows 11 24H2+ permette a più programmi di aprire la stessa porta MIDI),
-e l'audio di rekordbox passa attraverso un cavo virtuale dentro il programma, che applica l'effetto.
-
-## Time FX (attivo)
+### 1. Install (once)
+Windows 11 24H2 or later, Python 3.13, `pip install -r requirements.txt`, the **VB-CABLE** virtual cable, rekordbox
+audio output on **CABLE In 16ch**, and the `MergeFX+` mapping profile (so the real Merge FX never turns on).
+Step by step: [Installation](#installation).
 
 ```
-rekordbox ──(uscita audio "CABLE In 16ch")──► VB-CABLE ──► Time FX ──► DDJ-FLX6 master (o casse PC)
-                                                              ▲
-                     DDJ-FLX6 ──(MIDI: rotelle/tasti Merge FX)┘
+rekordbox ──(audio output "CABLE In 16ch")──► VB-CABLE ──► MergeFX+ ──► DDJ-FLX6 master (or PC audio)
+                                                                ▲
+                         DDJ-FLX6 ──(MIDI: Merge FX knobs/buttons)┘
 ```
 
-Una finestra (niente console) fatta come la sezione **Beat FX** di un mixer DJM, con due sezioni:
-**FX 1** = rotella Merge FX **sinistra**, **FX 2** = rotella Merge FX **destra**.
-Ogni sezione ha in alto il menu a tendina **MODO** (TIME FX o X-PAD, ricordato al prossimo avvio),
-uno **schermo**, due file di tasti illuminati, le manopole e il tasto **ON/OFF**, che si accende rosso quando l'effetto è attivo.
-Si possono combinare a piacere: per esempio TIME FX su una rotella e X-PAD sull'altra, o lo stesso modo su entrambe.
+### 2. Start
+Double-click **`MergeFX+.bat`**. A startup screen shows the loading steps, and **rekordbox opens too** if it isn't
+already running. MergeFX+ starts its audio only when rekordbox is ready (if it started earlier, the cable would
+deliver silence). Then the panel takes the place of the startup screen.
 
-In alto: spia **REKORDBOX** (aperto / in avvio; clic = aprilo o portalo in primo piano), spia **MIDI**
-(FLX6 collegata; lampeggia a ogni comando), spia **AUDIO** (uscita e latenza) e scelta dell'**USCITA**.
-In basso: meter IN/OUT, contatori di vuoti/scarti del buffer e una riga con legenda comandi, suggerimenti ed errori.
+![Startup screen](docs/screenshot-startup.png)
 
-All'avvio compare subito una **schermata di caricamento** grande come il pannello, nello stesso stile: logo, barra che
-avanza a ogni fase (motore audio, schede audio, effetti) e stato di rekordbox, che si apre insieme. Quando il pannello è
-pronto prende il suo posto senza salti né sfarfallii. Chiudendo la finestra durante il caricamento il programma esce.
+### 3. The window
+Two sections, like the Beat FX section of a DJM: **FX 1** = **left** Merge FX knob, **FX 2** = **right** one.
 
-**Overlay**: quando Time FX non si vede, perché è ridotto a icona o perché un'altra applicazione in primo piano lo copre
-per almeno metà (per esempio rekordbox a tutto schermo), compare una finestrella sempre in primo piano con **FX 1** e
-**FX 2**: effetto (o X-PAD), BEAT o TIME (o suono e suddivisione),
-barra e valore del LEVEL (o del volume), stato **ON** (rosso; blu mentre suona la coda), più BPM, stato del tempo e le
-4 spie del beat. Non prende il focus: tastiera e mouse restano a rekordbox. Si **trascina** dove vuoi (la posizione
-resta ricordata), **doppio clic** = riapre Time FX, **clic destro** = la nasconde finché non torni su Time FX. Il tasto
-**OVERLAY** in basso nel pannello la accende o spegne (ricordato al prossimo avvio).
+- **Top bar**: **REKORDBOX** light (click = open it or bring it to the front), **MIDI** light (FLX6 connected; it
+  flashes at every command; click = reconnect), **AUDIO** light (output and latency; click = restart the audio) and
+  the **OUTPUT** choice: **DDJ-FLX6** or **PC AUDIO**.
+- **MODE** (drop-down, per section): **TIME FX** or **X-PAD**. Mix them as you like, e.g. TIME FX on one knob and
+  X-PAD on the other.
+- **Screen**: the effect and its family on the DJM (BEAT FX, SEND FX, COLOR FX), state (ON / OFF / RELEASE / TAIL),
+  TIME and LEVEL/DEPTH, the BEAT buttons with the BPM, FX FREQUENCY or TONE.
+- **EFFECT**: ECHO, DELAY, DUB ECHO, FILTER. **RELEASE FX**: what happens when you switch the effect off.
+- **Knobs** (named as on the DJM) and the big **ON/OFF** button, lit red when the effect is on.
+- **Bottom**: IN/OUT meters, the **OVERLAY** button, buffer counters and a line with the controls of the selected
+  effects, hints (hover over anything) and errors.
 
-## Modo TIME FX
+Everything you choose (modes, effects, release, bands, tone, X-PAD sounds, output, window position) is saved.
 
-Effetti allineati ai mixer DJM (manuali DJM-A9 e DJM-V10), calcolati dal programma sul master (le due sezioni sono in
-serie). Si scelgono con i tasti **EFFETTO**; schermo, etichette e manopole cambiano con l'effetto, con i nomi dei DJM.
-Comandi come la sezione Beat FX dei DJM: **rotella = LEVEL/DEPTH**, **SHIFT + rotella = TIME**,
-**tasto selezione = BEAT ▶**, **SHIFT + tasto selezione = BEAT ◀**, **tasto ON = ON/OFF** (il LEVEL/DEPTH resta dove
-l'hai lasciato, come la manopola del DJM).
+### 4. Playing the effects from the FLX6
+In TIME FX mode the Merge FX controls work like the Beat FX section of a DJM:
 
-| Effetto | Sul DJM | Rotella | SHIFT + rotella | Selezione | Tasto ON |
-|---|---|---|---|---|---|
-| **ECHO** | Beat FX ECHO | LEVEL/DEPTH | TIME 1–4000 ms | BEAT (1 ms) → 1/16 → 1/8 → 1/4 → 1/2 → 3/4 → 1 → 2 → 4 → 8 → 16 | ON/OFF (spegnendo: REVERB o CUT) |
-| **DELAY** | Beat FX DELAY | LEVEL/DEPTH | TIME 1–4000 ms | BEAT come ECHO | ON/OFF (spegnendo: REVERB o CUT) |
-| **DUB ECHO** | Send FX DUB ECHO (V10) | SIZE/FEEDBACK | TIME 10–4000 ms | BEAT 1/16 … 16 (all'inizio 3/4) | mandata: **tocca** = aperta/chiusa, **tieni** = finché premi |
-| **FILTER** | Color FX FILTER | COLOR: destra passa-alto, sinistra passa-basso, centro spento | PARAMETER = risonanza | 20 → 40 → 60 → 80 % | ON/OFF |
-
-- **BEAT**: come i tasti BEAT ◀▶ dei DJM, il TIME è una frazione di beat calcolata dai BPM che il programma ricava
-  dal master (sullo schermo: clic sui BPM = TAP, rotella del mouse = ±0,1, clic destro = scrivili; vedi sotto, MAN).
-  Girando SHIFT + rotella il TIME diventa libero in ms (il BEAT si spegne),
-  come la manopola TIME dei DJM; un BEAT più lungo di 4000 ms si ferma a 4000 (la corsa del TIME dei DJM).
-  **SHIFT + selezione** torna al BEAT precedente (BEAT ◀); in ECHO e DELAY, da 1/16 va a **1 ms** (la manopola TIME
-  tutta a sinistra) in un colpo solo, e la selezione da 1 ms riporta a 1/16. Sullo schermo c'è anche il tasto **1ms**.
-- **ECHO**: ripetizioni che si attenuano (ognuna al 67% della precedente), tarate sul DJM usato da Martin Garrix nel
-  suo DJ mix (vedi sotto): l'originale resta pieno e le ripetizioni si sommano, salendo col LEVEL/DEPTH (100% = la
-  prima forte quanto l'originale). Nessuno smorzamento: a 1 ms il pettine metallico arriva fino agli alti, come sul DJM.
-  A time corti (fino a 20 ms) il volume resta costante; sopra i 60 ms (eco "a beat") non viene compensato, così la
-  coda continua quando la musica si ferma (a LEVEL/DEPTH alto tutto scende un po' per fare spazio alle ripetizioni).
-  Time che scivola (glide ~40 ms), eco senza bassi.
-  Spegnendo: **REVERB** (l'originale torna pieno e l'eco sfuma in un riverbero ~2 s) o **CUT** (esce in 10 ms).
-- **DELAY**: come il DELAY dei DJM, una ripetizione sola. A time cortissimi, mescolata all'originale, dà il suono
-  "a pettine" (vuoto, metallico) che scivola girando il time.
-- **FX FREQUENCY** (ECHO e DELAY, come i tasti LOW / MID / HI del DJM-A9): sullo schermo, l'effetto lavora solo sulle
-  bande accese (confini 250 Hz e 2,5 kHz); quelle spente passano pulite, per esempio l'eco senza toccare la cassa.
-- **DUB ECHO**: come le Send FX del DJM-V10, l'audio entra nell'eco solo mentre la mandata è aperta; le ripetizioni
-  continuano sopra la traccia, che intanto va avanti pulita. SIZE/FEEDBACK da una ripetizione sola a una coda lunghissima
-  (per accorciarla: rotella a sinistra), **TONE** sullo schermo (a sinistra ripetizioni piene e scure, a destra chiare e
-  sottili). Ripetizioni senza bassi, sempre più scure e con saturazione morbida; cambiando il time scivolano di tono
-  come un nastro. Rispetto al DUB ECHO dei Color FX di rekordbox (per canale) lavora sul master e a tempo coi BPM.
-- **FILTER**: come il Color FX FILTER dei DJM ma su tutto il mix (sulla FLX6 ci sono solo i filtri per canale):
-  COLOR a destra il passa-alto svuota i bassi nel build-up, a sinistra il passa-basso, al centro è spento (con uno
-  "scatto" di ~5°: ci torni facilmente girando); il taglio scivola senza click. ON/OFF lascia il COLOR dov'è.
-
-Accendere e spegnere non fa click (dissolvenza di 10 ms). Le code (eco, riverbero, dub echo) continuano anche se
-abbassi il fader del canale in rekordbox: Time FX lavora sul master.
-
-| Comando FLX6 | Nella finestra |
-|---|---|
-| Rotella Merge FX | manopola destra / barra sullo schermo (trascina, clic o rotella del mouse) |
-| SHIFT + rotella | manopola sinistra (TIME / PARAMETER) |
-| Tasto selezione Merge FX | tasti BEAT (o preset) sullo schermo: il successivo |
-| SHIFT + tasto selezione | il precedente (ECHO/DELAY: da 1/16 a 1 ms, tasto **1ms**) |
-| Tasto ON Merge FX | tasto ON/OFF |
-| — | tasti EFFETTO e RELEASE FX, FX FREQUENCY, TONE (ricordati al prossimo avvio) |
-
-### Come si fa il build-up "Garrix"
-Misurato su quattro build-up del suo DJ mix *Martin Garrix Presents IDEM at RAI Amsterdam* (tracce 07, 12, 19, 21):
-fa sempre la stessa mossa, nelle ultime 1–2 battute prima del drop.
-1. ECHO a BEAT **1/16** (sul DJM 29 ms; da 1 ms basta un tocco di selezione), LEVEL/DEPTH ~25–30%, tasto **ON**
-   (0,5–2 s prima del passo 2).
-2. **SHIFT + selezione** → TIME **1 ms** di colpo, come lui (per scendere piano 29 → 28 → 27… → 1, come nel suo 07:
-   SHIFT + rotella a sinistra), e lo tiene 1–3 s, fino al drop.
-3. Mentre sale la tensione può alzare la rotella: nei suoi build-up sta tra il **20 e il 50%** (oltre è più "robotico").
-4. Al drop (nel buco prima del drop) tasto **ON** → spento di colpo: RELEASE FX = **CUT** (con REVERB resta una coda).
-
-Opzionale: FX FREQUENCY senza LOW per non toccare la cassa.
-
-## Modo X-PAD
-
-Come l'X-PAD dell'RMX-1000: finché tieni premuto suona, a tempo con il pezzo, il suono scelto.
-Il primo colpo cade sulla suddivisione successiva; un tocco breve fa un colpo solo (il ROLL invece va tenuto).
-
-- **ROLL**: ripete un pezzo del master lungo quanto la suddivisione, come il ROLL dei DJM (BEAT 1/16–16, al massimo
-  4 s come il loro TIME; qui anche 1/32); lasciando, torna il pezzo.
-- **KICK, SNARE, CLAP, HI-HAT**: batteria stile 909 calcolata dal programma, oppure i tuoi WAV in `samples/`
-  (`kick.wav`, `snare.wav`, `clap.wav`, `hihat.wav`, PCM 16/24/32 bit): si ricaricano da soli quando li cambi.
-
-| Comando FLX6 | Nella finestra | Funzione |
+| FLX6 control | Function | In the window |
 |---|---|---|
-| Rotella Merge FX | manopola BEAT / zona del PAD | suddivisione: 16 → 8 → 4 → 2 → 1 → 1/2 → 1/4 → 1/8 → 1/16 → 1/32 di beat |
-| SHIFT + rotella | manopola / barra VOLUME (ROLL: LEVEL/DEPTH) | volume dei colpi; per il ROLL, come il LEVEL/DEPTH dei DJM, quanto copre il pezzo |
-| Tasto selezione Merge FX | tasti SUONO | ROLL → KICK → SNARE → CLAP → HI-HAT (SHIFT + selezione: all'indietro) |
-| Tasto ON Merge FX **tenuto** | tasto ON/OFF o PAD tenuti premuti | suona |
+| Merge FX knob | **LEVEL/DEPTH** (FILTER: COLOR; DUB ECHO: SIZE/FEEDBACK) | right knob / bar on the screen (drag, click or mouse wheel) |
+| SHIFT + knob | **TIME**, free in ms (1 turn = whole range; FILTER: resonance) | left knob |
+| Merge FX SELECT button | **BEAT ▶**: next beat fraction (1/16 … 16) | BEAT buttons on the screen |
+| SHIFT + SELECT | **BEAT ◀** (ECHO / DELAY: from 1/16 straight to **1 ms**) | **1ms** button |
+| Merge FX ON button | **ON/OFF**; LEVEL/DEPTH stays where it is. DUB ECHO: **tap** = send open/closed, **hold** = send while pressed | ON/OFF button |
 
-**Snare roll da build-up**: SNARE a 1/4, tieni ON e gira la rotella mentre sale la tensione: 1/4 → 1/8 → 1/16 → 1/32, poi lascia sul drop.
+Quick tips:
+- **ECHO**: the DJM echo, from 1 ms (metallic comb) to 4000 ms or BEAT 1/16–16 (from the master's BPM).
+- **DELAY**: one single repeat; at very short times a comb sound that glides when you turn the TIME.
+- **DUB ECHO**: open the send for a moment and the repeats keep going over the track, which goes on clean.
+  Knob left = shorter tail; **TONE** on the screen = darker or brighter repeats.
+- **FILTER**: COLOR right = high-pass (empties the lows in a build-up), left = low-pass, center = off (with a small
+  detent, so you find it again easily).
+- **FX FREQUENCY** (ECHO, DELAY): on the screen, the effect only works on the lit bands (LOW / MID / HI); e.g. turn
+  LOW off to leave the kick alone.
 
-**Il tempo** lo trova da solo dal master (energia della cassa): in alto a destra sullo schermo BPM, stato e 4 spie che
-si accendono a tempo con quello che senti, contando 1 → 2 → 3 → 4 senza mai tornare indietro (anche quando il tempo
-cambia). Le suddivisioni da 4, 8 e 16 beat partono sulla spia 1 (quelle da 2 sulla 1 o sulla 3) e restano allineate. La spia 1 non è per forza
-l'inizio della battuta del pezzo: il programma non sa dov'è il "primo".
+### 5. The "Garrix" build-up
+Measured on four build-ups of the DJ mix *Martin Garrix Presents IDEM at RAI Amsterdam* (tracks 07, 12, 19, 21):
+he always makes the same move, in the last 1–2 bars before the drop.
 
-| Stato | Significato |
+1. ECHO at BEAT **1/16** (29 ms on the DJM; from 1 ms one press of SELECT), LEVEL/DEPTH ~25–30%, **ON**
+   (0.5–2 s before step 2).
+2. **SHIFT + SELECT** → TIME **1 ms** at once, like him (to go down slowly 29 → 28 → 27 … → 1, as in his track 07:
+   SHIFT + knob to the left), and hold it for 1–3 s, until the drop.
+3. While the tension rises you can turn the knob up: in his build-ups it stays between **20 and 50%** (above that it
+   gets more "robotic").
+4. At the drop (in the gap right before it) press **ON** → off at once: RELEASE FX = **CUT** (with REVERB a tail
+   remains).
+
+Optional: FX FREQUENCY without LOW, to leave the kick alone.
+
+### 6. X-PAD
+Like the RMX-1000 X-PAD: while you hold ON (or a PAD in the window) the chosen sound plays in time with the track.
+
+![X-PAD on FX 2, FILTER on FX 1](docs/screenshot-xpad.png)
+
+| FLX6 control | Function |
 |---|---|
-| CERCO... | servono qualche secondo di cassa (dopo l'avvio o un cambio pezzo) |
-| AUTO | agganciato e segue il pezzo (anche se cambi tempo) |
-| TIENE | break senza cassa: resta il tempo di prima, così i roll del build-up restano a tempo |
-| TAP | tempo battuto a mano (poi il rilevamento lo affina e torna AUTO) |
-| MAN | BPM scelti a mano: restano quelli finché premi AUTO; il beat (spie, X-PAD) segue ancora il master |
+| Merge FX knob | division: 16 → 8 → 4 → 2 → 1 → 1/2 → 1/4 → 1/8 → 1/16 → 1/32 beat |
+| SHIFT + knob | drum volume; for the ROLL, like the DJM LEVEL/DEPTH, how much it covers the track |
+| SELECT (SHIFT + SELECT) | sound: ROLL → KICK → SNARE → CLAP → HI-HAT (backwards) |
+| ON **held** | play |
 
-Se sbaglia: **TAP** (batti almeno 3 volte a tempo), **× 2 / ÷ 2** (ha trovato la metà o il doppio),
-**½** (le spie lampeggiano in levare: succede se il basso in levare è più forte della cassa).
+**Snare roll for a build-up**: SNARE at 1/4, hold ON and turn the knob while the tension rises: 1/4 → 1/8 → 1/16 →
+1/32, then let go on the drop.
 
-**BPM a mano** (MAN), sui BPM dello schermo (X-PAD e TIME FX): **rotella del mouse** = ±0,1 BPM, **clic destro** =
-scrivili (es. 128 o 127,5; vuoto = di nuovo AUTO). Il tasto **AUTO** (fila TEMPO dell'X-PAD) è acceso col rilevamento
-automatico e si spegne in MAN; premuto, torna al rilevamento partendo dai BPM scelti. ×2, ÷2 e ½ funzionano anche in MAN,
-e i BPM a mano restano se l'audio si riavvia.
-Sui pezzi di prova (house/EDM sintetici 90–174 BPM) trova il tempo esatto in 4–6 s e il beat entro ±10 ms.
+### 7. Tempo (BPM)
+MergeFX+ finds the tempo by itself from the master (kick energy). The BPM is on the screen; on the X-PAD there are also
+4 lights that count 1 → 2 → 3 → 4 in time with what you hear. If it gets it wrong: **TAP** (tap in time at least
+3 times), **× 2 / ÷ 2** (it found half or double), **½** (lights on the offbeat). On the BPM: **mouse wheel** = ±0.1,
+**right-click** = type them (MAN); **AUTO** goes back to detection. Details in [X-PAD mode in detail](#x-pad-mode-in-detail).
 
-## Installazione
+### 8. Overlay
+When MergeFX+ is minimized or covered (e.g. by rekordbox full screen), a small always-on-top window shows FX 1 and
+FX 2: effect, BEAT or TIME, LEVEL, state, BPM and beat lights. It never takes the focus (keyboard and mouse stay with
+rekordbox). **Drag** it anywhere (position saved), **double-click** = reopen MergeFX+, **right-click** = hide it until
+you go back to MergeFX+. The **OVERLAY** button in the panel turns it on or off.
 
-Testato su: Windows 11 Home **26H2** (build 26300), rekordbox **7.2.17**, Python **3.13**, DDJ-FLX6 (driver audio di classe Windows, senza ASIO Pioneer).
+![Overlay](docs/screenshot-overlay.png)
 
-1. **Windows 11 24H2 o successivo** (serve il MIDI multi-client: con 22H2 la porta della FLX6 è esclusiva di rekordbox → `PortMidi: Host error`).
-2. **Python 3.13** (con tcl/tk, incluso di default nell'installer) e dipendenze:
+---
+
+## Why an external program
+
+rekordbox has no plugin/mod API, and:
+
+- the Merge FX knobs of the FLX6 are marked `RO` in the base mapping: they **can't be reassigned**, neither with
+  MIDI Learn nor in the user file;
+- rekordbox's Beat FX echo, even driven with `FXnAdjustTime`, **doesn't go below 10 ms**: the "1 ms" sound of the DJM
+  can't be made inside rekordbox;
+- rekordbox **doesn't send** the BPM or the time in ms to controllers (only the beat index, `FXnBeatMultiplier`).
+
+So the controller is read directly (Windows 11 24H2+ lets several programs open the same MIDI port), and rekordbox's
+audio goes through a virtual cable into the program, which applies the effects.
+
+## TIME FX mode in detail
+
+Effects aligned with the DJM mixers (DJM-A9 and DJM-V10 manuals), computed by the program on the master (the two
+sections are in series). They are chosen with the **EFFECT** buttons; screen, labels and knobs change with the
+effect, with the DJM names. Controls like the DJM Beat FX section: **knob = LEVEL/DEPTH**, **SHIFT + knob = TIME**,
+**SELECT = BEAT ▶**, **SHIFT + SELECT = BEAT ◀**, **ON = ON/OFF** (LEVEL/DEPTH stays where you left it, like the DJM knob).
+
+| Effect | On the DJM | Knob | SHIFT + knob | SELECT | ON button |
+|---|---|---|---|---|---|
+| **ECHO** | Beat FX ECHO | LEVEL/DEPTH | TIME 1–4000 ms | BEAT (1 ms) → 1/16 → 1/8 → 1/4 → 1/2 → 3/4 → 1 → 2 → 4 → 8 → 16 | ON/OFF (switching off: REVERB or CUT) |
+| **DELAY** | Beat FX DELAY | LEVEL/DEPTH | TIME 1–4000 ms | BEAT like ECHO | ON/OFF (switching off: REVERB or CUT) |
+| **DUB ECHO** | Send FX DUB ECHO (V10) | SIZE/FEEDBACK | TIME 10–4000 ms | BEAT 1/16 … 16 (starts at 3/4) | send: **tap** = open/closed, **hold** = while pressed |
+| **FILTER** | Color FX FILTER | COLOR: right high-pass, left low-pass, center off | PARAMETER = resonance | 20 → 40 → 60 → 80 % | ON/OFF |
+
+- **BEAT**: like the DJM BEAT ◀▶ buttons, the TIME is a beat fraction computed from the BPM the program detects from
+  the master (on the screen: click the BPM = TAP, mouse wheel = ±0.1, right-click = type them; see MAN below).
+  Turning SHIFT + knob makes the TIME free in ms (the BEAT turns off), like the DJM TIME knob; a BEAT longer than
+  4000 ms stops at 4000 (the range of the DJM TIME). **SHIFT + SELECT** goes back to the previous BEAT (BEAT ◀); in
+  ECHO and DELAY, from 1/16 it goes to **1 ms** (the TIME knob fully left) in one go, and SELECT from 1 ms goes back
+  to 1/16. There is also a **1ms** button on the screen.
+- **ECHO**: repeats that fade (each at 67% of the previous one), tuned on the DJM Martin Garrix uses in his DJ mix
+  (see the build-up above): the original stays full and the repeats add up, growing with LEVEL/DEPTH (100% = the
+  first repeat as loud as the original). No damping: at 1 ms the metallic comb reaches the highs, like on the DJM.
+  At short times (up to 20 ms) the volume stays constant; above 60 ms ("beat" echo) it isn't compensated, so the tail
+  keeps going when the music stops (at high LEVEL/DEPTH everything drops a little to make room for the repeats).
+  The time glides (~40 ms), the echo has no lows. Switching off: **REVERB** (the original comes back full and the echo
+  fades into a ~2 s reverb) or **CUT** (out in 10 ms).
+- **DELAY**: like the DJM DELAY, one single repeat. At very short times, mixed with the original, it gives the "comb"
+  sound (hollow, metallic) that glides when you turn the time.
+- **FX FREQUENCY** (ECHO and DELAY, like the LOW / MID / HI buttons of the DJM-A9): on the screen, the effect only
+  works on the lit bands (crossovers at 250 Hz and 2.5 kHz); the others pass clean, e.g. the echo without touching
+  the kick.
+- **DUB ECHO**: like the DJM-V10 Send FX, the audio goes into the echo only while the send is open; the repeats keep
+  going over the track, which goes on clean. SIZE/FEEDBACK from a single repeat to a very long tail (to shorten it:
+  knob to the left), **TONE** on the screen (left: full and dark repeats, right: bright and thin). Repeats without
+  lows, darker and darker and with soft saturation; changing the time makes them glide in pitch like tape.
+  Compared with the DUB ECHO among rekordbox's Color FX (per channel), it works on the master and in time with the BPM.
+- **FILTER**: like the DJM Color FX FILTER but on the whole mix (the FLX6 only has per-channel filters): COLOR to the
+  right, the high-pass empties the lows in a build-up; to the left, the low-pass; in the center it's off (with a ~5°
+  "detent": you find it easily while turning); the cutoff glides without clicks. ON/OFF leaves COLOR where it is.
+
+Switching on and off never clicks (10 ms fade). The tails (echo, reverb, dub echo) keep going even if you pull the
+channel fader down in rekordbox: MergeFX+ works on the master.
+
+## X-PAD mode in detail
+
+Like the RMX-1000 X-PAD: while you hold it, the chosen sound plays in time with the track.
+The first hit falls on the next division; a short tap plays a single hit (the ROLL has to be held).
+
+- **ROLL**: repeats a piece of the master as long as the division, like the DJM ROLL (BEAT 1/16–16, at most 4 s like
+  their TIME; here 1/32 too); when you let go, the track comes back.
+- **KICK, SNARE, CLAP, HI-HAT**: 909-style drums computed by the program, or your own WAVs in `samples/`
+  (`kick.wav`, `snare.wav`, `clap.wav`, `hihat.wav`, PCM 16/24/32-bit): they reload by themselves when you change them.
+
+| FLX6 control | In the window | Function |
+|---|---|---|
+| Merge FX knob | BEAT knob / PAD strip | division: 16 → 8 → 4 → 2 → 1 → 1/2 → 1/4 → 1/8 → 1/16 → 1/32 beat |
+| SHIFT + knob | VOLUME knob / bar (ROLL: LEVEL/DEPTH) | hit volume; for the ROLL, like the DJM LEVEL/DEPTH, how much it covers the track |
+| Merge FX SELECT button | SOUND buttons | ROLL → KICK → SNARE → CLAP → HI-HAT (SHIFT + SELECT: backwards) |
+| Merge FX ON button **held** | ON/OFF button or PAD held down | play |
+
+**The tempo** is found from the master (kick energy): at the top right of the screen there are BPM, state and 4 lights
+in time with what you hear, counting 1 → 2 → 3 → 4 without ever going back (even when the tempo changes). Divisions
+of 4, 8 and 16 beats start on light 1 (2-beat ones on light 1 or 3) and stay aligned. Light 1 isn't necessarily the
+start of the bar: the program doesn't know where the "one" is.
+
+| State | Meaning |
+|---|---|
+| SEARCH... | it needs a few seconds of kick (after starting or a track change) |
+| AUTO | locked, follows the track (even if you change tempo) |
+| HOLD | break without a kick: the previous tempo stays, so build-up rolls stay in time |
+| TAP | tempo tapped by hand (then detection refines it and goes back to AUTO) |
+| MAN | BPM set by hand: they stay until you press AUTO; the beat (lights, X-PAD) still follows the master |
+
+If it gets it wrong: **TAP** (tap in time at least 3 times), **× 2 / ÷ 2** (it found half or double the tempo),
+**½** (the lights blink on the offbeat: it happens when an offbeat bass is louder than the kick).
+
+**BPM by hand** (MAN), on the BPM on the screen (X-PAD and TIME FX): **mouse wheel** = ±0.1 BPM, **right-click** =
+type them (e.g. 128 or 127.5; empty = AUTO again). The **AUTO** button (TEMPO row of the X-PAD) is lit with automatic
+detection and goes off in MAN; pressed, it goes back to detection starting from the chosen BPM. ×2, ÷2 and ½ also work
+in MAN, and manual BPM stay if the audio restarts.
+On test tracks (synthetic house/EDM, 90–174 BPM) it finds the exact tempo in 4–6 s and the beat within ±10 ms.
+
+## Installation
+
+Tested on: Windows 11 Home **26H2** (build 26300), rekordbox **7.2.17**, Python **3.13**, DDJ-FLX6 (Windows
+class-compliant audio driver, without the Pioneer ASIO).
+
+1. **Windows 11 24H2 or later** (multi-client MIDI is needed: on 22H2 the FLX6 port is exclusive to rekordbox →
+   `PortMidi: Host error`).
+2. **Python 3.13** (with tcl/tk, included by default in the installer) and the dependencies:
    ```
    pip install -r requirements.txt
    ```
-3. **VB-CABLE** (https://vb-audio.com/Cable/) → installa il driver.
-4. **rekordbox → Preferenze → Audio**:
-   - dispositivo di uscita: **CABLE In 16ch (VB-Audio Virtual Cable)**
+3. **VB-CABLE** (https://vb-audio.com/Cable/) → install the driver.
+4. **rekordbox → Preferences → Audio**:
+   - output device: **CABLE In 16ch (VB-Audio Virtual Cable)**
    - Master Output: **Output channel 1 / 2**
-5. **Mappatura FLX6** (i tasti ON dei Merge FX diventano "annulla Merge FX", così rekordbox non accende il Merge FX vero):
-   chiudi rekordbox, poi
+5. **FLX6 mapping** (the Merge FX ON buttons become "abort Merge FX", so rekordbox never turns the real Merge FX on):
+   close rekordbox, then
    ```
-   powershell -ExecutionPolicy Bypass -File mapping\apply.ps1 -Profile time-fx
+   powershell -ExecutionPolicy Bypass -File mapping\apply.ps1 -Profile MergeFX+
    ```
-   (rekordbox riscrive il file utente alla chiusura: va sempre applicato a rekordbox chiuso).
+   (rekordbox rewrites the user file when it closes: always apply it with rekordbox closed).
 
-## Uso
+## Usage and command line
 
-- Doppio clic su **`Time FX.bat`**: si apre la finestra (senza console) e **si apre anche rekordbox** se non è già aperto
-  (la versione più recente installata in `Program Files\rekordbox`). L'audio di Time FX parte quando rekordbox è pronto
-  (spia AUDIO "REKORDBOX..." nel frattempo): se partisse prima, dal cavo arriverebbe silenzio. Modo di ogni rotella, uscita audio
-  (**DDJ-FLX6** o **CASSE PC**, in alto a destra), effetti, release, suoni X-PAD, tempo e posizione della finestra
-  restano salvati in `settings.json`.
-- Una sola copia alla volta: rilanciandolo, la finestra già aperta torna in primo piano.
-- Da riga di comando:
+- Double-click **`MergeFX+.bat`**: the window opens (no console) and **rekordbox opens too** if it isn't already open
+  (the most recent version installed in `Program Files\rekordbox`). MergeFX+'s audio starts when rekordbox is ready
+  (AUDIO light "REKORDBOX..." in the meantime). Mode of each knob, audio output (**DDJ-FLX6** or **PC AUDIO**, top
+  right), effects, release, bands, tone, X-PAD sounds, overlay and window position are saved in `settings.json`.
+- Only one copy at a time: launching it again brings the open window to the front.
+- From the command line:
   ```
-  python time_fx.py              # finestra (con console: utile per vedere eventuali errori)
-  python time_fx.py flx6         # forza l'uscita FLX6 (WASAPI condiviso, 4 canali, 44,1 kHz)
-  python time_fx.py pc           # forza le casse PC Realtek (WASAPI esclusivo, 48 kHz)
-  python time_fx.py --no-rekordbox   # non aprire rekordbox (lo segue comunque se lo apri tu)
-  python time_fx.py --list       # elenca i dispositivi audio
+  python MergeFX+.py                 # window (with a console: useful to see errors)
+  python MergeFX+.py flx6            # force the FLX6 output (WASAPI shared, 4 channels, 44.1 kHz)
+  python MergeFX+.py pc              # force the PC Realtek speakers (WASAPI exclusive, 48 kHz)
+  python MergeFX+.py --no-rekordbox  # don't open rekordbox (it still follows it if you open it yourself)
+  python MergeFX+.py --list          # list the audio devices
   ```
-- Se rekordbox viene chiuso e riaperto, Time FX riapre l'audio da solo quando è pronto (prima andava fatto a mano).
-  In ogni caso un **clic sulla spia AUDIO** riavvia l'audio, come chiudere e riaprire il programma.
-- Se la FLX6 viene scollegata o non c'è all'avvio, il programma la cerca da solo ogni 2 s (clic sulla spia MIDI per forzare).
-- Per l'X-PAD: suoni tuoi in `samples/` accanto al programma (si ricaricano da soli).
-- Avviato da `Time FX.bat` gli errori finiscono in `time_fx.log`.
+- If rekordbox is closed and reopened, MergeFX+ reopens the audio by itself when it's ready. In any case a **click on
+  the AUDIO light** restarts the audio, like closing and reopening the program.
+- If the FLX6 is unplugged or missing at startup, the program looks for it every 2 s (click the MIDI light to force it).
+- For the X-PAD: your own sounds in `samples/` next to the program (they reload by themselves).
+- Started from `MergeFX+.bat`, errors end up in `MergeFX+.log`.
 
-Latenza aggiunta: ~48 ms (FLX6, WASAPI condiviso) / ~36 ms (casse PC).
+Added latency: ~48 ms (FLX6, WASAPI shared) / ~36 ms (PC audio).
 
-## Parametri
+## Parameters
 
-Suono degli effetti, in cima a `fx_effects.py`. ECHO (e DELAY):
+Effect sound, at the top of `fx_effects.py`. ECHO (and DELAY):
 
-| Parametro | Default | Effetto |
+| Parameter | Default | Effect |
 |---|---|---|
-| `FEEDBACK` | 0.67 | ogni ripetizione rispetto alla precedente (misurato sul DJM: 0,6–0,7; più alto = più "robotico"; oltre 0,95 fischia) |
-| `WET_MAX` | 1.0 | volume della prima ripetizione a LEVEL/DEPTH 100% (l'originale resta pieno) |
-| `DAMP_HZ` | 0 | smorzamento delle ripetizioni (0 = nessuno, come il DJM; es. 6000 = più scure e morbide) |
-| `GLIDE_MS` | 40 | velocità di scivolamento del time |
-| `WET_LOWCUT_HZ` | 150 | taglio bassi dell'eco |
-| `LOUDNESS_MATCH` | True | volume costante a time corti (fino a `LONG_FROM_MS`) |
-| `RELEASE_RT60_S` | 2.0 | durata della coda del riverbero (RELEASE FX = REVERB) |
-| `RELEASE_GAIN` | 1.0 | volume del riverbero |
-| `RELEASE_FEED_MS` | 150 | per quanto l'eco continua a entrare nel riverbero dopo il tasto ON |
+| `FEEDBACK` | 0.67 | each repeat relative to the previous one (measured on the DJM: 0.6–0.7; higher = more "robotic"; above 0.95 it howls) |
+| `WET_MAX` | 1.0 | volume of the first repeat at LEVEL/DEPTH 100% (the original stays full) |
+| `DAMP_HZ` | 0 | damping of the repeats (0 = none, like the DJM; e.g. 6000 = darker and softer) |
+| `GLIDE_MS` | 40 | how fast the time glides |
+| `WET_LOWCUT_HZ` | 150 | low cut of the echo |
+| `LOUDNESS_MATCH` | True | constant volume at short times (up to `LONG_FROM_MS`) |
+| `RELEASE_RT60_S` | 2.0 | length of the reverb tail (RELEASE FX = REVERB) |
+| `RELEASE_GAIN` | 1.0 | reverb volume |
+| `RELEASE_FEED_MS` | 150 | how long the echo keeps feeding the reverb after the ON button |
 
-Comportamento "da DJM" di ECHO e DELAY:
+"DJM" behaviour of ECHO and DELAY:
 
-| Parametro | Default | Effetto |
+| Parameter | Default | Effect |
 |---|---|---|
-| `BEATS` | 1/16 … 16 | valori del tasto selezione (BEAT) |
-| `LONG_FROM_MS` / `LONG_FULL_MS` | 20 / 60 | tra questi time il volume costante sfuma: l'eco "a beat" non viene compensato (la coda resta) |
-| `LONG_HEADROOM` | 0.3 | eco a beat a LEVEL/DEPTH 100%: quanto scende tutto (originale e ripetizioni) per fare spazio |
-| `FADE_MS` | 10 | dissolvenza di ON/OFF e delle bande (niente click) |
-| `WARM_MS` | 150 | dopo l'ON il volume costante si adatta in fretta (niente picco di volume) |
-| `FX_FREQ_HZ` | 250 / 2500 | confini delle bande FX FREQUENCY (crossover Linkwitz-Riley 24 dB/ottava) |
+| `BEATS` | 1/16 … 16 | values of the SELECT button (BEAT) |
+| `LONG_FROM_MS` / `LONG_FULL_MS` | 20 / 60 | between these times the constant volume fades out: the "beat" echo isn't compensated (the tail stays) |
+| `LONG_HEADROOM` | 0.3 | beat echo at LEVEL/DEPTH 100%: how much everything (original and repeats) drops to make room |
+| `FADE_MS` | 10 | fade of ON/OFF and of the bands (no clicks) |
+| `WARM_MS` | 150 | after ON the constant volume adapts quickly (no volume spike) |
+| `FX_FREQ_HZ` | 250 / 2500 | FX FREQUENCY band crossovers (Linkwitz-Riley, 24 dB/octave) |
 
-FILTER e DUB ECHO:
+FILTER and DUB ECHO:
 
-| Parametro | Default | Effetto |
+| Parameter | Default | Effect |
 |---|---|---|
-| `FILTER_HP_MAX` / `FILTER_LP_MIN` | 8000 / 80 Hz | dove arriva il taglio con il COLOR tutto a destra / a sinistra |
-| `FILTER_GLIDE_MS` | 12 | quanto scivola il taglio |
-| `DUB_WET` | 0.8 | volume delle ripetizioni |
-| `DUB_FB_MAX` | 0.95 | feedback con SIZE/FEEDBACK al massimo |
-| `DUB_TONE_HZ` | (120, 1200) / (300, 3500) / (1000, 9000) | TONE tutto a sinistra / al centro / tutto a destra: taglio bassi e alti delle ripetizioni |
-| `DUB_GLIDE_MS` | 120 | scivolamento di tono cambiando il time |
+| `FILTER_HP_MAX` / `FILTER_LP_MIN` | 8000 / 80 Hz | where the cutoff gets with COLOR fully right / left |
+| `FILTER_GLIDE_MS` | 12 | how much the cutoff glides |
+| `DUB_WET` | 0.8 | volume of the repeats |
+| `DUB_FB_MAX` | 0.95 | feedback with SIZE/FEEDBACK at maximum |
+| `DUB_TONE_HZ` | (120, 1200) / (300, 3500) / (1000, 9000) | TONE fully left / center / fully right: low and high cut of the repeats |
+| `DUB_GLIDE_MS` | 120 | pitch glide when the time changes |
 
-Valori iniziali e intervalli sono nelle classi degli effetti (`level_default`, `time_range`, `time_default`,
-`beat_default`, `time_presets`).
-Colori, in `fx_look.py` (valgono per pannello e schermata di avvio): `THEME = "djm"` (nero e grigi con accento blu come i mixer DJM; rosso per ON/OFF acceso,
-verde per spie di stato e meter) oppure `"arancio"` (il tema precedente).
+Initial values and ranges are in the effect classes (`level_default`, `time_range`, `time_default`, `beat_default`,
+`time_presets`). Colors, in `fx_look.py` (for the panel and the startup screen): `THEME = "djm"` (black and greys
+with a blue accent like the DJM mixers; red for a lit ON/OFF, green for status lights and meters) or `"arancio"`
+(the previous orange theme).
 
-Audio e controller, in cima a `fx_engine.py`:
+Audio and controller, at the top of `fx_engine.py`:
 
-| Parametro | Default | Effetto |
+| Parameter | Default | Effect |
 |---|---|---|
-| `OUTPUTS` | flx6, pc | uscite selezionabili (dispositivo, host API, canali, esclusivo, frequenza) |
-| `BLOCK` | 128 | campioni per blocco (~2,9 ms) |
-| `LEVEL_TURNS` | 0.5 | giri di rotella per 0 → 100% (TIME FX; FILTER: dal centro a un estremo); SHIFT: 1 giro = tutto il TIME |
-| `HOLD_S` | 0.3 | DUB ECHO: tasto ON tenuto più di così = manda solo finché è premuto |
-| `CENTER_DETENT` | 0.03 | FILTER: zona morta al centro della rotella (3% di corsa ≈ 5°) |
-| `KNOB_TICKS_PER_TURN` | 2400 | scatti per giro della rotella (misurati) |
-| `RETRY_S` / `STALL_S` | 5 / 1,5 | nuovo tentativo dopo un errore audio / audio fermo dopo tot secondi senza dati dal cavo |
+| `OUTPUTS` | flx6, pc | selectable outputs (device, host API, channels, exclusive, sample rate) |
+| `BLOCK` | 128 | samples per block (~2.9 ms) |
+| `LEVEL_TURNS` | 0.5 | knob turns for 0 → 100% (TIME FX; FILTER: from the center to one end); SHIFT: 1 turn = the whole TIME |
+| `HOLD_S` | 0.3 | DUB ECHO: ON held longer than this = send only while pressed |
+| `CENTER_DETENT` | 0.03 | FILTER: dead zone in the middle of the knob (3% of the travel ≈ 5°) |
+| `KNOB_TICKS_PER_TURN` | 2400 | ticks per knob turn (measured) |
+| `RETRY_S` / `STALL_S` | 5 / 1.5 | new attempt after an audio error / audio considered stopped after this many seconds without data from the cable |
 
-rekordbox, in cima a `fx_rekordbox.py`:
+rekordbox, at the top of `fx_rekordbox.py`:
 
-| Parametro | Default | Effetto |
+| Parameter | Default | Effect |
 |---|---|---|
-| `READY_DELAY_S` | 5 | dopo che compare la finestra di rekordbox, attesa prima di aprire l'audio |
-| `LAUNCH_TIMEOUT_S` | 90 | se la finestra non si vede, l'audio parte comunque dopo tot secondi |
+| `READY_DELAY_S` | 5 | after rekordbox's window appears, wait this long before opening the audio |
+| `LAUNCH_TIMEOUT_S` | 90 | if the window isn't seen, the audio starts anyway after this many seconds |
 
-X-PAD, in cima a `fx_xpad.py` (suddivisioni in `DIVS`) e `XPAD_TICKS_PER_STEP` in `fx_engine.py`:
+X-PAD, at the top of `fx_xpad.py` (divisions in `DIVS`) and `XPAD_TICKS_PER_STEP` in `fx_engine.py`:
 
-| Parametro | Default | Effetto |
+| Parameter | Default | Effect |
 |---|---|---|
-| `BPM_HINT` | 128 | tempo di partenza: la ricerca sta tra hint/√2 e hint·√2 (× 2 / ÷ 2 lo spostano, e viene ricordato) |
-| `BEAT_DELAY_MS` | 13 | compensazione del ritardo con cui si "vede" l'attacco della cassa |
-| `MIN_CONFIDENCE` | 0.12 | sotto questa regolarità il tempo resta quello di prima |
-| `ROLL_FADE_MS` | 1.5 | sfumatura ai bordi di ogni ripetizione del ROLL |
-| `ROLL_MAX_S` | 4.0 | ripetizione più lunga del ROLL (come il TIME dei DJM) |
-| `MAX_VOICES` | 8 | colpi che suonano insieme |
-| `XPAD_TICKS_PER_STEP` | 120 | scatti di rotella per passare alla suddivisione successiva |
+| `BPM_HINT` | 128 | starting tempo: the search stays between hint/√2 and hint·√2 (× 2 / ÷ 2 move it, for the session) |
+| `BEAT_DELAY_MS` | 13 | compensation for the delay with which the kick attack is "seen" |
+| `MIN_CONFIDENCE` | 0.12 | below this regularity the previous tempo stays |
+| `ROLL_FADE_MS` | 1.5 | fade at the edges of each ROLL repeat |
+| `ROLL_MAX_S` | 4.0 | longest ROLL repeat (like the DJM TIME) |
+| `MAX_VOICES` | 8 | hits playing at the same time |
+| `XPAD_TICKS_PER_STEP` | 120 | knob ticks to move to the next division |
 
-## Aggiungere un effetto
+## Adding an effect
 
-1. In `fx_effects.py` una classe derivata da `Effect`: nome e famiglia sul DJM (`category`), etichette e intervalli
-   dei due parametri (`level_label` / `level_knob`, `level_range` — bipolare come FILTER — `time_label` / `time_knob`,
-   `time_unit` ms o %, `time_range`, `beats` o `time_presets`), comportamento del tasto ON (`on_mode`: "toggle" o
-   "send", `releases`), `bands` / `tone` se servono, e i metodi `process(x, level, time, send, bands, tone)` /
-   `release(level, mode)` (process riceve il TIME già in ms e level 0 quando è spento); i cicli per campione in un
-   kernel `@njit`.
-2. Aggiungerla a `EFFECTS`. La GUI crea da sola tasto, etichette, BEAT o preset, FX FREQUENCY / TONE e tasti RELEASE FX;
-   `warm_up()` la compila prima di aprire l'audio.
+1. In `fx_effects.py`, a class derived from `Effect`: name and family on the DJM (`category`), labels and ranges of
+   the two parameters (`level_label` / `level_knob`, `level_range` — bipolar like FILTER — `time_label` /
+   `time_knob`, `time_unit` ms or %, `time_range`, `beats` or `time_presets`), behaviour of the ON button
+   (`on_mode`: "toggle" or "send", `releases`), `bands` / `tone` if needed, and the methods
+   `process(x, level, time, send, bands, tone)` / `release(level, mode)` (process gets the TIME already in ms and
+   level 0 when the effect is off); per-sample loops in an `@njit` kernel.
+2. Add it to `EFFECTS`. The GUI builds the button, labels, BEAT or presets, FX FREQUENCY / TONE and RELEASE FX buttons
+   by itself; `warm_up()` compiles it before the audio opens.
 
-## Leggerezza
+## Lightweight
 
-Pensato per girare accanto a rekordbox:
+Made to run next to rekordbox:
 
-- GUI in **tkinter** (inclusa in Python, ~4 MB): tutto disegnato su un Canvas, aggiornato 30 volte al secondo
-  solo dove qualcosa cambia; a finestra ridotta a icona non lavora. ~1% di un core.
-- **Niente scipy**: filtro passa-alto, mix e limiter sono nei kernel numba.
-- Effetto spento = **nessun calcolo audio**. Mentre lavorano: ECHO / DELAY ~0,6% di un core (~1% con le bande
-  FX FREQUENCY divise), FILTER 0,65%, DUB ECHO ~0,45% (prima, con la versione classica dell'echo, ~13%).
-  Memoria per i time fino a 4 s: ~2 MB per effetto scelto, ~1,4 MB per il ROLL.
-- X-PAD: ricerca del tempo ~0,2% sempre; mentre suona 0,15% (ROLL) – 0,9% (snare a 1/32, 8 colpi sovrapposti).
-- RAM ~180 MB (prima ~205 MB): ~125 MB sono numba/LLVM, il prezzo per elaborare l'audio campione per campione
-  con pochissima CPU.
+- GUI in **tkinter** (included in Python, ~4 MB): everything is drawn on a Canvas, updated 30 times per second only
+  where something changes; minimized, it does no work. ~1% of a core.
+- **No scipy**: high-pass filter, mix and limiter live in numba kernels.
+- Effect off = **no audio processing**. While working: ECHO / DELAY ~0.6% of a core (~1% with split FX FREQUENCY
+  bands), FILTER 0.65%, DUB ECHO ~0.45% (the classic version of the echo took ~13%).
+  Memory for times up to 4 s: ~2 MB per selected effect, ~1.4 MB for the ROLL.
+- X-PAD: tempo detection ~0.2% all the time; while playing 0.15% (ROLL) – 0.9% (snare at 1/32, 8 overlapping hits).
+- RAM ~180 MB: ~125 MB are numba/LLVM, the price for processing the audio sample by sample with very little CPU.
 
-(Misure su un server Linux ARM con audio simulato; su Windows i numeri cambiano un po'.)
+(Measured on a Linux ARM server with simulated audio; on Windows the numbers change a bit.)
 
-## Altri strumenti (in pausa)
+## Other tools (paused)
 
 ### RMX Lite — `rmx_lite.py`, `config.toml`
-Rotella Merge FX come una RMX-1000 "lite": scene in cui una rotella muove più slot FX di rekordbox con curve diverse
-(es. echo subito, filtro dalla metà, reverb nel finale), accensione automatica degli slot (ON momentary) e RELEASE con dissolvenza.
-Manda CC/note a rekordbox tramite una porta **loopMIDI** "RMX-Lite" (mappatura `mapping/RMX-Lite.midi.csv`).
-Profilo mappature: `mapping\apply.ps1` (senza `-Profile`). Non usarlo insieme a Time FX: leggerebbero la stessa rotella.
+Merge FX knob as a "lite" RMX-1000: scenes where one knob moves several rekordbox FX slots with different curves
+(e.g. echo right away, filter from the middle, reverb at the end), automatic switching of the slots (ON momentary)
+and a RELEASE with a fade. It sends CC/notes to rekordbox through a **loopMIDI** port "RMX-Lite" (mapping
+`mapping/RMX-Lite.midi.csv`). Mapping profile: `mapping\apply.ps1` (without `-Profile`). Don't use it together with
+MergeFX+: they would read the same knob.
 
 ### Time Knob — `time_knob.py`
-Rotella Merge FX destra come knob TIME **dentro rekordbox** (`FX1AdjustTime`/`FX2AdjustTime` via loopMIDI),
-segue l'ultima sezione Beat FX toccata, tasto selezione = snap al minimo. Limite: rekordbox si ferma a **10 ms**,
-da qui la nascita di Time FX. Profilo: `mapping\apply.ps1 -Profile time-knob`.
+Right Merge FX knob as a TIME knob **inside rekordbox** (`FX1AdjustTime`/`FX2AdjustTime` via loopMIDI); it follows
+the last Beat FX section touched, SELECT = snap to the minimum. Limit: rekordbox stops at **10 ms**, which is why
+MergeFX+ was born. Profile: `mapping\apply.ps1 -Profile time-knob`.
 
-### Utility
-- `sniff.py` / **`Sniff.bat`** (doppio clic) — mostra e registra in `sniff.log` i messaggi MIDI della FLX6, anche con
-  rekordbox aperto. Per il knob LEVEL/DEPTH della sezione Beat FX: su FX 1 e poi su FX 2 gira LEVEL/DEPTH da zero al
-  massimo, premi BEAT FX ON/OFF e poi SHIFT + ON/OFF; chiudi con Ctrl+C e manda `sniff.log`.
-- `midi_io.py` — apertura porte MIDI (mido + backend pygame).
-- `tools/loopmidi_add_port.py` — crea una porta in loopMIDI comandandone la finestra.
-- `mapping/apply.ps1` — installa/ripristina le mappature utente di rekordbox (`-Restore` per gli originali).
+### Utilities
+- `sniff.py` — shows and logs (`sniff.log`) the MIDI messages of the FLX6.
+- `midi_io.py` — opening MIDI ports (mido + pygame backend).
+- `tools/loopmidi_add_port.py` — creates a port in loopMIDI by driving its window.
+- `mapping/apply.ps1` — installs/restores the rekordbox user mappings (`-Restore` for the originals).
 
-## Cosa abbiamo scoperto
+## What we found out
 
-| Cosa | Valore |
+| What | Value |
 |---|---|
-| Rotella Merge FX sinistra | CC 8, canale 5 (`B408`) — encoder relativo (1..63 destra, 65..127 sinistra), ~2400 scatti/giro, sensibile alla velocità |
-| Rotella Merge FX destra | CC 8, canale 6 (`B508`) |
-| SHIFT + rotella | CC 40 (`B428` / `B528`) |
-| Tasto ON Merge FX | nota 46 (`942E` / `952E`) |
-| Tasto selezione Merge FX | nota 47 (`942F` / `952F`) |
-| SHIFT + tasto selezione | nota 48 (`9430` / `9530`, `MFXnSelectDown` nella mappatura di rekordbox) |
-| Sezione Beat FX 1 / 2 | canale 5 / 6 |
-| Mappature rekordbox | base in `C:\Program Files\rekordbox\<ver>\MidiMappings\`, utente in `%APPDATA%\Pioneer\rekordbox6\MidiMappings\` |
-| Merge FX nella mappatura | tipo `RotaryAsKnob`, opzione `RO` → non riassegnabile |
-| Tasti | riassegnabili, una funzione per comando |
-| Echo rekordbox | time minimo 10 ms |
-| Audio FLX6 su Windows | dispositivo "Linea (DDJ-FLX6)", 4 canali (1/2 master, 3/4 cuffie); solo WASAPI condiviso 44,1 kHz funziona (WDM-KS/esclusivo no) |
+| Left Merge FX knob | CC 8, channel 5 (`B408`) — relative encoder (1..63 right, 65..127 left), ~2400 ticks/turn, velocity sensitive |
+| Right Merge FX knob | CC 8, channel 6 (`B508`) |
+| SHIFT + knob | CC 40 (`B428` / `B528`) |
+| Merge FX ON button | note 46 (`942E` / `952E`) |
+| Merge FX SELECT button | note 47 (`942F` / `952F`) |
+| SHIFT + SELECT | note 48 (`9430` / `9530`, `MFXnSelectDown` in the rekordbox mapping) |
+| Beat FX section 1 / 2 | channel 5 / 6 |
+| rekordbox mappings | base in `C:\Program Files\rekordbox\<ver>\MidiMappings\`, user in `%APPDATA%\Pioneer\rekordbox6\MidiMappings\` |
+| Merge FX in the mapping | type `RotaryAsKnob`, option `RO` → can't be reassigned |
+| Buttons | reassignable, one function per control |
+| rekordbox echo | minimum time 10 ms |
+| FLX6 audio on Windows | device "Line (DDJ-FLX6)" ("Linea (DDJ-FLX6)" on Italian Windows; found by the "DDJ-FLX6" part), 4 channels (1/2 master, 3/4 headphones); only WASAPI shared at 44.1 kHz works (WDM-KS/exclusive don't) |
 
-## Problemi noti / risoluzione
+## Troubleshooting
 
-- **Spia MIDI rossa con `PortMidi: Host error`** → Windows senza MIDI multi-client (serve 24H2+).
-- **Nessun audio** → rekordbox non esce su "CABLE In 16ch", oppure l'audio va riavviato (clic sulla spia AUDIO).
-  Meter IN fermo = non arriva audio dal cavo. Time FX riavvia l'audio da solo se il cavo smette di mandare dati
-  o se rekordbox viene riaperto.
-- **rekordbox non si apre** → spia REKORDBOX rossa "NON TROVATO": non è in `Program Files\rekordbox\<versione>`;
-  aprilo a mano (Time FX lo segue lo stesso).
-- **Distorsione / scatti con le casse PC** → usare 48 kHz (già impostato nel profilo `pc`).
-- **Piccoli click rari** → i clock di VB-CABLE e della scheda di uscita derivano; il buffer scarta un blocco ogni tanto
-  (contatore SCARTI in basso a destra).
-- **Al primo avvio "AVVIO..." per qualche secondo** → numba compila gli effetti (poi li prende dalla cache);
-  succede prima di aprire l'audio, così lo stream non si blocca.
-- **Il tasto ON accende il Merge FX vero** → mappatura `time-fx` non installata (va installata a rekordbox chiuso).
-- **X-PAD fuori tempo** → guarda le spie: se lampeggiano in levare premi ½, se vanno al doppio/metà × 2 / ÷ 2,
-  altrimenti TAP. Con pezzi senza cassa regolare (intro, ambient) il tempo resta quello di prima.
-- **WAV dell'X-PAD non caricati** → solo PCM (non float): la riga in basso dice quale file e perché.
-- **Errori senza console** → vedi `time_fx.log`, oppure avvia con `python time_fx.py`.
+- **Red MIDI light with `PortMidi: Host error`** → Windows without multi-client MIDI (24H2+ needed).
+- **No audio** → rekordbox doesn't output to "CABLE In 16ch", or the audio needs a restart (click the AUDIO light).
+  IN meter still = no audio from the cable. MergeFX+ restarts the audio by itself if the cable stops sending data or
+  if rekordbox is reopened.
+- **rekordbox doesn't open** → red REKORDBOX light "NOT FOUND": it isn't in `Program Files\rekordbox\<version>`;
+  open it by hand (MergeFX+ follows it anyway).
+- **Distortion / glitches with the PC speakers** → use 48 kHz (already set in the `pc` profile).
+- **Rare small clicks** → the clocks of VB-CABLE and of the output card drift; the buffer drops a block now and then
+  (DROPS counter at the bottom right).
+- **"STARTING..." for a few seconds on the first start** → numba compiles the effects (then it takes them from the
+  cache); it happens before the audio opens, so the stream doesn't stall.
+- **The ON button turns on the real Merge FX** → the `MergeFX+` mapping isn't installed (install it with rekordbox closed).
+- **X-PAD out of time** → look at the lights: if they blink on the offbeat press ½, if they go at double/half speed
+  × 2 / ÷ 2, otherwise TAP. With tracks without a regular kick (intros, ambient) the previous tempo stays.
+- **X-PAD WAVs not loaded** → PCM only (not float): the bottom line says which file and why.
+- **Errors without a console** → see `MergeFX+.log`, or start it with `python MergeFX+.py`.
 
-## Struttura del repository
+## Repository layout
 
 ```
-time_fx.py            Time FX: avvio, impostazioni, finestra (attivo)
-fx_ui.py              GUI stile DJM (tkinter), facce TIME FX e X-PAD
-fx_look.py            aspetto comune: dimensioni, caratteri, colori (THEME)
-fx_splash.py          schermata di avvio (solo tkinter: compare prima di numpy, numba e audio)
-fx_engine.py          sezioni FX, audio (cavo -> effetti -> uscita), MIDI FLX6
-fx_effects.py         effetti TIME FX come i DJM (ECHO, DELAY, DUB ECHO, FILTER, FX FREQUENCY, riverbero di release), kernel numba
-fx_xpad.py            X-PAD: rilevamento del tempo, ROLL, batteria (sintetizzata o da samples/)
-fx_rekordbox.py       apre rekordbox insieme a Time FX e si accorge di quando è pronto o viene riavviato
-Time FX.bat           avvio rapido senza console
-rmx_lite.py           RMX Lite (in pausa)        config.toml  scene RMX Lite
-time_knob.py          Time Knob (in pausa)
-sniff.py, midi_io.py  utility MIDI
-mapping/              mappature rekordbox + apply.ps1
-  time-fx/            profilo Time FX
-  time-knob/          profilo Time Knob
-  *.midi.csv          profilo RMX Lite
-tools/                utility loopMIDI
+MergeFX+.py           MergeFX+: startup, settings, window
+MergeFX+.bat          quick start without console
+fx_ui.py              DJM-style GUI (tkinter), TIME FX and X-PAD faces, overlay
+fx_look.py            shared look: sizes, fonts, colors (THEME)
+fx_splash.py          startup screen (tkinter only: it shows up before numpy, numba and audio)
+fx_engine.py          FX sections, audio (cable -> effects -> output), FLX6 MIDI
+fx_effects.py         TIME FX effects like the DJM (ECHO, DELAY, DUB ECHO, FILTER, FX FREQUENCY, release reverb), numba kernels
+fx_xpad.py            X-PAD: tempo detection, ROLL, drums (synthesized or from samples/)
+fx_rekordbox.py       opens rekordbox together with MergeFX+ and notices when it's ready or restarted
+docs/                 screenshots
+rmx_lite.py           RMX Lite (paused)        config.toml  RMX Lite scenes
+time_knob.py          Time Knob (paused)
+sniff.py, midi_io.py  MIDI utilities
+mapping/              rekordbox mappings + apply.ps1
+  MergeFX+/           MergeFX+ profile
+  time-knob/          Time Knob profile
+  *.midi.csv          RMX Lite profile
+tools/                loopMIDI utility
 ```
 
-## Prossimi passi
-- [x] Scegliere la versione definitiva dell'effetto → la nuova (ex Merge FX destro)
-- [x] Finestra al posto della console, predisposta per più effetti
-- [x] X-PAD stile RMX-1000 (roll, kick, snare, clap, hi-hat) con tempo rilevato dal master
-- [x] ECHO tarato sul DJM (misurato sul DJ mix di Garrix: echo 1/16 → 1 ms)
-- [ ] Tarare gli altri effetti rispetto ai DJM (a orecchio, su un DJM vero)
-- [x] DELAY, FILTER sul master, DUB ECHO
-- [x] Effetti allineati ai DJM-A9 / DJM-V10: range, BEAT, ON/OFF, FX FREQUENCY, TONE, nomi
-- [ ] Knob LEVEL/DEPTH della sezione Beat FX della FLX6 per Time FX (servono i messaggi MIDI: `sniff.py`)
-- [ ] Altri effetti dei DJM (SHIMMER, TRIPLET FILTER, TRIPLET ROLL, isolatore sul master) e altri release FX
-- [ ] Scelta dell'effetto dalla FLX6 (es. SHIFT + tasto ON: nota 49, `MFXnAbort` nella mappatura di rekordbox)
-- [ ] Ricampionamento adattivo per eliminare i click da deriva dei clock
-- [ ] Uscita cuffie (canali 3/4) separata dal master
+## Roadmap
+- [x] Pick the final version of the effect → the new one (former right Merge FX)
+- [x] Window instead of the console, ready for more effects
+- [x] RMX-1000-style X-PAD (roll, kick, snare, clap, hi-hat) with the tempo detected from the master
+- [x] ECHO tuned on the DJM (measured on Garrix's DJ mix: echo 1/16 → 1 ms)
+- [ ] Tune the other effects against the DJM (by ear, on a real DJM)
+- [x] DELAY, FILTER on the master, DUB ECHO
+- [x] Effects aligned with the DJM-A9 / DJM-V10: ranges, BEAT, ON/OFF, FX FREQUENCY, TONE, names
+- [x] Renamed to MergeFX+, English UI
+- [ ] More DJM effects (SHIMMER, TRIPLET FILTER, TRIPLET ROLL, master isolator) and more release FX
+- [ ] Effect choice from the FLX6 (e.g. SHIFT + ON button: note 49, `MFXnAbort` in the rekordbox mapping)
+- [ ] Adaptive resampling to remove the clicks from clock drift
+- [ ] Headphone output (channels 3/4) separate from the master

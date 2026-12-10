@@ -412,7 +412,7 @@ def load_wav(path, sr, max_s=2.0):
     elif width == 4:
         a = np.frombuffer(raw, "<i4").astype(np.float32) / 2 ** 31
     else:
-        raise ValueError(f"{width * 8} bit non supportati")
+        raise ValueError(f"{width * 8}-bit not supported")
     a = a.reshape(-1, ch)
     a = np.repeat(a, 2, axis=1) if ch == 1 else a[:, :2]
     if rate != sr:                                                  # ricampionamento lineare

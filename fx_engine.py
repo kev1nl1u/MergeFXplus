@@ -27,7 +27,7 @@ IN_CHANNELS = 2                  # dal cavo: master 1/2 (cuffie 3/4 se un giorno
 OUTPUTS = {
     # nome: (etichetta, parte del nome dispositivo, host API, canali, WASAPI esclusivo, frequenza)
     "flx6": ("DDJ-FLX6", "DDJ-FLX6", "Windows WASAPI", 4, False, 44100),   # FLX6: solo condiviso 4 canali 44,1 kHz
-    "pc":   ("CASSE PC", "Realtek", "Windows WASAPI", 2, True, 48000),     # casse del PC: esclusivo 48 kHz
+    "pc":   ("PC AUDIO", "Realtek", "Windows WASAPI", 2, True, 48000),     # casse del PC: esclusivo 48 kHz
 }
 MASTER_ALSO_ON_34 = True         # FLX6: copia il master anche su 3/4 (cuffie) se non usi le cuffie
 RETRY_S = 5                      # dispositivo assente / audio fermo: riprova ogni RETRY_S secondi
@@ -299,7 +299,7 @@ def find_device(name, kind, api, channels):
         if name in d["name"] and sd.query_hostapis(d["hostapi"])["name"] == api \
                 and d[f"max_{kind}_channels"] >= channels:
             return i
-    raise RuntimeError(f"{'ingresso' if kind == 'input' else 'uscita'} \"{name}\" ({api}) non trovato")
+    raise RuntimeError(f"{'input' if kind == 'input' else 'output'} \"{name}\" ({api}) not found")
 
 
 def _xpad_div(xpad):
@@ -426,9 +426,9 @@ class AudioEngine:
         if self.state != "ok":
             return None
         if not all(s.active for s in self._streams):
-            problem = "stream audio interrotto"
+            problem = "audio stream interrupted"
         elif now - self._t_in > STALL_S:
-            problem = "nessun audio dal cavo virtuale"
+            problem = "no audio from the virtual cable"
         else:
             return None
         if now - self._ok_since > 10:        # prima volta: riapre subito

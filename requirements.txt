@@ -1,5 +1,5 @@
 mido
-pygame        # backend MIDI per mido (python-rtmidi non ha wheel per Python 3.13 su Windows)
+pygame        # MIDI backend for mido (python-rtmidi has no wheel for Python 3.13 on Windows)
 sounddevice
 numpy
 numba

@@ -7,6 +7,7 @@ la GUI non lavora.
 """
 import contextlib
 import ctypes
+import itertools
 import math
 import os
 import sys
@@ -23,13 +24,13 @@ from fx_xpad import DIV_LABELS, DIVS, SOUND_LABELS, SOUNDS
 
 FPS = 30                         # letture dello stato al secondo
 RELEASE_LABELS = {"reverb": "REVERB", "cut": "CUT", "send": "SEND"}
-LEGEND_XPAD = ("X-PAD:  rotella = beat  ·  SHIFT+rotella = volume  ·  selezione = suono ▶ (SHIFT ◀)  ·  ON tenuto = suona",
-               "X-PAD:  rotella = beat  ·  SHIFT = volume  ·  ON tenuto = suona")      # corta: insieme a un'altra
-MODE_CHOICES = (("time", "TIME FX", "TIME FX: effetti come i DJM sulla rotella (echo da 1 ms, delay, dub echo, filter)"),
-                ("xpad", "X-PAD", "X-PAD: roll del master e batteria (kick, snare, clap, hi-hat) a tempo"))
-TEMPO_STATUS = {"auto": ("AUTO", "ok"), "tap": ("TAP", "txt"), "tieni": ("TIENE", "amber"), "cerco": ("CERCO...", "dim"),
+LEGEND_XPAD = ("X-PAD:  knob = beat  ·  SHIFT+knob = volume  ·  SELECT = sound ▶ (SHIFT ◀)  ·  hold ON = play",
+               "X-PAD:  knob = beat  ·  SHIFT = volume  ·  hold ON = play")      # corta: insieme a un'altra
+MODE_CHOICES = (("time", "TIME FX", "TIME FX: DJM effects on the knob (echo from 1 ms, delay, dub echo, filter)"),
+                ("xpad", "X-PAD", "X-PAD: master roll and drums (kick, snare, clap, hi-hat) in time"))
+TEMPO_STATUS = {"auto": ("AUTO", "ok"), "tap": ("TAP", "txt"), "tieni": ("HOLD", "amber"), "cerco": ("SEARCH...", "dim"),
                 "man": ("MAN", "txt")}
-BPM_HINT = "BPM: clic a tempo = TAP  ·  rotella del mouse = ±0,1  ·  clic destro = scrivili (MAN; AUTO per tornare)"
+BPM_HINT = "BPM: click in time = TAP  ·  mouse wheel = ±0.1  ·  right-click = type them (MAN; AUTO to go back)"
 
 
 def _rgb(h):
@@ -184,12 +185,17 @@ class Panel(tk.Canvas):
                 return
 
 
+# Tag unici per gli elementi del Canvas: id(self) no, perché un tasto non conservato viene liberato e il successivo
+# può riusarne l'indirizzo (stesso tag: il clic su uno farebbe partire il comando dell'altro).
+_TAG_IDS = itertools.count(1)
+
+
 class LitButton:
     """Tasto gommato con LED, come i tasti FX dei DJM: acceso = selezionato.  led: "top" o "left" (tasti bassi)."""
 
     def __init__(self, cv, x, y, w, h, label, font, on_click, hint="", tags=(), led="top"):
         self.cv, self.lit = cv, None
-        tag = f"b{id(self)}"
+        tag = f"b{next(_TAG_IDS)}"
         t = (tag,) + tuple(tags)
         self.body = cv.rect(x, y, x + w, y + h, fill=C["btn"], outline=C["btn_edge"], tags=t)
         if led == "left":
@@ -218,7 +224,8 @@ class Dropdown:
     def __init__(self, cv, x, y, w, h, options, get, put, font, hint=""):
         self.cv, self.options, self.get, self.put, self.font = cv, options, get, put, font
         self.x, self.y, self.w, self.h = x, y, w, h
-        self.tag, self.list_tag = f"dd{id(self)}", f"dd{id(self)}l"
+        n = next(_TAG_IDS)
+        self.tag, self.list_tag = f"dd{n}", f"dd{n}l"
         self.value = None
         cv.rect(x, y, x + w, y + h, fill=C["btn"], outline=C["btn_edge"], tags=(self.tag,))
         cv.rect(x + 6, y + 6, x + 9, y + h - 6, fill=C["accent"], tags=(self.tag,))
@@ -263,7 +270,7 @@ class Knob:
     def __init__(self, cv, art, cx, cy, label, font, get, put, step, hint):
         self.cv, self.art, self.get, self.put, self.step = cv, art, get, put, step
         self.i = None
-        tag = f"k{id(self)}"
+        tag = f"k{next(_TAG_IDS)}"
         self.item = cv.image(cx, cy, art.frame(0), tags=(tag,))
         self.label = cv.text(cx, cy + art.n / cv.S / 2 + 6, label, font, C["silk"], anchor="center")
         cv.tag_bind(tag, "<ButtonPress-1>", self._press)
@@ -353,10 +360,10 @@ class UnitView:
         cv.rect(x, y, x + UW, y + self.UH, fill=C["panel"], outline=C["edge"])
         cv.line(x + 1, y + 1, x + UW - 1, y + 1, C["hi"])
         cv.text(x + 16, y + 20, unit.title, F["unit"], C["silk"])
-        cv.text(x + 72, y + 21, "MERGE FX " + ("SINISTRA" if unit.side == "L" else "DESTRA"), F["silk"], C["silk2"])
-        cv.text(x + UW - 146, y + 20, "MODO", F["tag"], C["silk2"], anchor="e")
+        cv.text(x + 72, y + 21, "MERGE FX " + ("LEFT" if unit.side == "L" else "RIGHT"), F["silk"], C["silk2"])
+        cv.text(x + UW - 146, y + 20, "MODE", F["tag"], C["silk2"], anchor="e")
         self.mode_dd = Dropdown(cv, x + UW - 136, y + 8, 120, 24, MODE_CHOICES, lambda: unit.mode, unit.set_mode,
-                                F["btn"], "Modo di questa rotella: TIME FX o X-PAD")
+                                F["btn"], "Mode of this knob: TIME FX or X-PAD")
 
         # ---- schermo, file di tasti e ON/OFF (comuni) ----
         sx, sy, sw, sh = x + 12, y + 36, UW - 24, 206
@@ -375,9 +382,9 @@ class UnitView:
                               anchor="center", tags=(f"on{index}",))
         cv.tag_bind(f"on{index}", "<ButtonPress-1>", lambda e: self._on_press())
         cv.tag_bind(f"on{index}", "<ButtonRelease-1>", lambda e: self._on_release())
-        cv.hover(f"on{index}", lambda: "ON/OFF: tieni premuto per suonare, come toccare il pad" if unit.mode == "xpad"
-                 else "ON/OFF: tocca = mandata aperta/chiusa, tieni = manda finché premi" if unit.effect.on_mode == "send"
-                 else "ON/OFF: accende e spegne l'effetto (spegnendo: il RELEASE FX scelto)")
+        cv.hover(f"on{index}", lambda: "ON/OFF: hold to play, like touching the pad" if unit.mode == "xpad"
+                 else "ON/OFF: tap = send open/closed, hold = send while pressed" if unit.effect.on_mode == "send"
+                 else "ON/OFF: switches the effect on and off (switching off: the chosen RELEASE FX)")
 
         with cv.group(f"T{index}"):
             self._build_time()
@@ -448,23 +455,23 @@ class UnitView:
         cv.tag_bind(f"lv{i}", "<ButtonPress-1>", self._level_click)
         cv.tag_bind(f"lv{i}", "<B1-Motion>", self._level_click)
         cv.on_wheel(f"lv{i}", lambda sign: unit.set_level(unit.level + 0.02 * sign))
-        cv.hover(f"lv{i}", lambda: f"{unit.effect.level_label.split()[0]}: clic, trascina o rotella del mouse sulla barra")
+        cv.hover(f"lv{i}", lambda: f"{unit.effect.level_label.split()[0]}: click, drag or mouse wheel on the bar")
         self.preset_label = cv.text(sx + 14, sy + 160, "", F["label"], C["dim"], tags=(f"bpm{i}",))
         cv.clickable(f"bpm{i}", self._tap, lambda: BPM_HINT if unit.effect.beats else "")
         cv.on_wheel(f"bpm{i}", lambda sign: unit.effect.beats and self.app.engine.tracker.nudge(0.1 * sign))
         cv.tag_bind(f"bpm{i}", "<Button-3>", lambda e: unit.effect.beats and self.app.ask_bpm())
         self.chips = []
-        self._section(self.yb, "EFFETTO")
+        self._section(self.yb, "EFFECT")
         self.fx_buttons = {name: LitButton(cv, self._slot_x(k), self.yb + 10, 84, 30, name, F["btn"],
-                                           lambda n=name: self._pick_effect(n), cls.hint or f"Effetto {name}")
+                                           lambda n=name: self._pick_effect(n), cls.hint or f"Effect {name}")
                            for k, (name, cls) in enumerate(EFFECTS.items())}
-        self._section(self.yr, "RELEASE FX", "(TASTO ON)")
+        self._section(self.yr, "RELEASE FX", "(ON BUTTON)")
         self.rel_buttons = {}
         self.knob_time = Knob(cv, self.app.knob_art, self.x + 62, self.ky, "", F["silk"], self._time_norm,
-                              self._put_time, 0.02, lambda: f"{unit.effect.time_knob}: trascina o usa la rotella del mouse")
+                              self._put_time, 0.02, lambda: f"{unit.effect.time_knob}: drag or use the mouse wheel")
         self.knob_level = Knob(cv, self.app.knob_art, self.x + 168, self.ky, "", F["silk"], self._level_norm,
                                self._put_level, 0.01,
-                               lambda: f"{unit.effect.level_knob}: trascina o usa la rotella del mouse")
+                               lambda: f"{unit.effect.level_knob}: drag or use the mouse wheel")
 
     def _number(self, x, base):
         """Etichetta + numero grande allineato a destra + unità, sulla stessa linea di base (testi impostati dopo)."""
@@ -492,7 +499,7 @@ class UnitView:
                 box = cv.rect(x0, y0, x0 + w, y0 + 24, outline=C["off"], tags=(tag, ctag))
                 txt = cv.text(x0 + w / 2, y0 + 13, label, F["chip"], C["dim"], anchor="center", tags=(tag, ctag))
                 cv.clickable(ctag, lambda lo=lo: self.unit.set_time(lo),
-                             f"TIME {lo:g} ms (manopola TIME tutta a sinistra): dalla FLX6 SHIFT + selezione da 1/16")
+                             f"TIME {lo:g} ms (TIME knob fully left): from the FLX6, SHIFT + SELECT from 1/16")
                 self.chips.append((box, txt, "min"))
             for k, v in enumerate(values):
                 x0, y0 = sx + 14 + (k + first) * (w + gap), sy + 172
@@ -501,7 +508,7 @@ class UnitView:
                 box = cv.rect(x0, y0, x0 + w, y0 + 24, outline=C["off"], tags=(tag, ctag))
                 txt = cv.text(x0 + w / 2, y0 + 13, label, F["chip"], C["dim"], anchor="center", tags=(tag, ctag))
                 if eff.beats:
-                    cv.clickable(ctag, lambda k=k: self.unit.set_beat(k), f"BEAT {label}: TIME = {label} di beat (dai BPM)")
+                    cv.clickable(ctag, lambda k=k: self.unit.set_beat(k), f"BEAT {label}: TIME = {label} beat (from the BPM)")
                     self.chips.append((box, txt, k))
                 else:
                     cv.clickable(ctag, lambda k=k: self.unit.set_preset(k), f"{eff.time_label} {label} {eff.time_unit}")
@@ -513,7 +520,7 @@ class UnitView:
                     box = cv.rect(x1 - 34, sy + 152, x1, sy + 168, outline=C["off"], tags=(tag, btag))
                     txt = cv.text(x1 - 17, sy + 160, name, F["tag"], C["dim"], anchor="center", tags=(tag, btag))
                     cv.clickable(btag, lambda k=k: self._toggle_band(k),
-                                 f"FX FREQUENCY {name}: l'effetto lavora su questa banda (spenta = passa pulita)")
+                                 f"FX FREQUENCY {name}: the effect works on this band (off = it passes clean)")
                     self.band_boxes.append((box, txt))
                 cv.text(sx + sw - 14 - 3 * 38, sy + 160, "FX FREQ", F["tag"], C["dim"], anchor="e", tags=(tag,))
             if eff.tone:                                             # TONE, come le Send FX del DJM-V10
@@ -526,7 +533,7 @@ class UnitView:
                 cv.tag_bind(ttag, "<ButtonPress-1>", self._tone_click)
                 cv.tag_bind(ttag, "<B1-Motion>", self._tone_click)
                 cv.on_wheel(ttag, lambda sign: self._put_tone(self.unit.tone + 0.05 * sign))
-                cv.hover(ttag, "TONE: a sinistra ripetizioni piene e scure, a destra chiare e sottili (clic, trascina, rotella)")
+                cv.hover(ttag, "TONE: left = full, dark repeats, right = bright, thin repeats (click, drag, wheel)")
             self.rel_buttons = {m: LitButton(cv, self._slot_x(k), self.yr + 10, 84, 30, RELEASE_LABELS.get(m, m.upper()),
                                              F["btn"], lambda m=m: self._pick_release(m), self._release_hint(m),
                                              tags=(tag,))
@@ -546,9 +553,9 @@ class UnitView:
 
     @staticmethod
     def _release_hint(mode):
-        return {"reverb": "RELEASE REVERB: spegnendo, l'originale torna pieno e l'eco sfuma in un riverbero (~2 s)",
-                "cut": "RELEASE CUT: spegnendo, l'effetto si ferma subito",
-                "send": "SEND: tocca ON = mandata aperta/chiusa, tienilo = manda finché premi; le ripetizioni continuano",
+        return {"reverb": "RELEASE REVERB: switching off, the original comes back full and the echo fades into a reverb (~2 s)",
+                "cut": "RELEASE CUT: switching off, the effect stops at once",
+                "send": "SEND: tap ON = send open/closed, hold it = send while pressed; the repeats keep going",
                 }.get(mode, mode)
 
     def _pick_effect(self, name):
@@ -652,7 +659,7 @@ class UnitView:
         self._badge_right["xpad"] = self._screen_tag("MASTER", 70)
         cx = sx + sw / 2 + 14
         cv.line(sx + sw / 2, sy + 52, sx + sw / 2, sy + 96, C["grid"])
-        cv.text(sx + 14, sy + 58, "SUONO", F["label"], C["dim"])
+        cv.text(sx + 14, sy + 58, "SOUND", F["label"], C["dim"])
         self.x_sound = cv.text(sx + 14, sy + 82, "", F["fx"], C["txt"])
         cv.text(cx, sy + 58, "TEMPO", F["label"], C["dim"])
         self.x_status = cv.text(sx + sw - 14, sy + 58, "", F["label"], C["dim"], anchor="e")
@@ -672,9 +679,9 @@ class UnitView:
         cv.tag_bind(f"xv{i}", "<ButtonPress-1>", self._vol_click)
         cv.tag_bind(f"xv{i}", "<B1-Motion>", self._vol_click)
         cv.on_wheel(f"xv{i}", lambda sign: self._put_vol(unit.xp_vol + 0.02 * sign))
-        cv.hover(f"xv{i}", lambda: ("LEVEL/DEPTH del ROLL (originale ↔ ripetizione)" if unit.xp_sound == "roll"
-                                    else "VOLUME della batteria") + ": clic, trascina o rotella del mouse (SHIFT + rotella)")
-        cv.text(sx + 14, sy + 142, "PAD  (tieni premuto per suonare, trascina per cambiare beat)", F["label"], C["dim"])
+        cv.hover(f"xv{i}", lambda: ("ROLL LEVEL/DEPTH (original ↔ repeat)" if unit.xp_sound == "roll"
+                                    else "Drum VOLUME") + ": click, drag or mouse wheel (SHIFT + knob)")
+        cv.text(sx + 14, sy + 142, "PAD  (hold to play, drag to change beat)", F["label"], C["dim"])
         n, gap = len(DIVS), 4
         w = (sw - 28 - gap * (n - 1)) / n
         self.x_pad, self.x_pad_geo = [], (sx + 14, w, gap)
@@ -686,33 +693,33 @@ class UnitView:
         cv.tag_bind(f"xp{i}", "<ButtonPress-1>", lambda e: self._pad(e, True))
         cv.tag_bind(f"xp{i}", "<B1-Motion>", lambda e: self._pad(e, True))
         cv.tag_bind(f"xp{i}", "<ButtonRelease-1>", lambda e: self._pad(e, False))
-        cv.hover(f"xp{i}", "PAD: tieni premuto per suonare (parte sulla suddivisione successiva), trascina per cambiare beat")
-        self._section(self.yb, "SUONO", "(TASTO SELEZIONE)")
+        cv.hover(f"xp{i}", "PAD: hold to play (starts on the next division), drag to change beat")
+        self._section(self.yb, "SOUND", "(SELECT BUTTON)")
         self._slots(self.yb + 10, n=len(SOUNDS), w=72, step=77)
-        hint = f"Suoni: batteria stile 909, oppure i tuoi WAV in {SAMPLES} (kick.wav, snare.wav, clap.wav, hihat.wav)"
+        hint = f"Sounds: 909-style drums, or your own WAVs in {SAMPLES} (kick.wav, snare.wav, clap.wav, hihat.wav)"
         self.x_sound_buttons = {
             snd: LitButton(cv, self._slot_x(k, 77), self.yb + 10, 72, 30, SOUND_LABELS[snd], F["btn"],
                            lambda snd=snd: setattr(unit, "xp_sound", snd),
-                           "ROLL: ripete un pezzo del master, come il ROLL dei DJM" if snd == "roll" else hint)
+                           "ROLL: repeats a piece of the master, like the DJM ROLL" if snd == "roll" else hint)
             for k, snd in enumerate(SOUNDS)}
-        self._section(self.yr, "TEMPO", "(DAL MASTER O A MANO)")
+        self._section(self.yr, "TEMPO", "(FROM THE MASTER OR BY HAND)")
         self._slots(self.yr + 10, n=5, w=72, step=77)
         for k, (label, fn, tip) in enumerate((
-                ("TAP", eng.tap, "TAP: batti a tempo almeno 3 volte (fissa tempo e beat, poi il rilevamento li affina)"),
-                ("AUTO", lambda: eng.tracker.auto(), "AUTO: BPM dal master (acceso). Spento = MAN, BPM scelti a mano: "
-                                                     "rotella del mouse o clic destro sui BPM"),
-                ("× 2", lambda: eng.tracker.scale(2), "× 2: il tempo trovato è la metà di quello vero"),
-                ("÷ 2", lambda: eng.tracker.scale(0.5), "÷ 2: il tempo trovato è il doppio di quello vero"),
-                ("½", lambda: eng.tracker.half(), "½: le spie lampeggiano in levare? sposta il beat di mezzo"))):
+                ("TAP", eng.tap, "TAP: tap in time at least 3 times (sets tempo and beat, then detection refines them)"),
+                ("AUTO", lambda: eng.tracker.auto(), "AUTO: BPM from the master (lit). Off = MAN, BPM set by hand: "
+                                                     "mouse wheel or right-click on the BPM"),
+                ("× 2", lambda: eng.tracker.scale(2), "× 2: the tempo found is half the real one"),
+                ("÷ 2", lambda: eng.tracker.scale(0.5), "÷ 2: the tempo found is double the real one"),
+                ("½", lambda: eng.tracker.half(), "½: lights blinking on the offbeat? shifts the beat by half"))):
             b = LitButton(cv, self._slot_x(k, 77), self.yr + 10, 72, 30, label, F["btn"], lambda fn=fn: fn(), tip)
             if label == "AUTO":
                 self.x_auto = b
         self.knob_div = Knob(cv, self.app.knob_art, self.x + 62, self.ky, "BEAT", F["silk"],
                              lambda: unit.xp_div / (len(DIVS) - 1),
                              lambda v: setattr(unit, "xp_div", round(min(1.0, max(0.0, v)) * (len(DIVS) - 1))),
-                             1 / (len(DIVS) - 1), "BEAT: suddivisione del roll (rotella sulla FLX6)")
+                             1 / (len(DIVS) - 1), "BEAT: division (knob on the FLX6)")
         self.knob_vol = Knob(cv, self.app.knob_art, self.x + 168, self.ky, "VOLUME", F["silk"],
-                             lambda: unit.xp_vol, self._put_vol, 0.02, "VOLUME: trascina o usa la rotella del mouse")
+                             lambda: unit.xp_vol, self._put_vol, 0.02, "VOLUME: drag or use the mouse wheel")
 
     def _put_vol(self, v):
         self.unit.xp_vol = min(1.0, max(0.0, v))
@@ -990,13 +997,13 @@ class App:
         cv.text(21, 47, "DDJ-FLX6  ·  REKORDBOX", F["tag"], C["silk2"])
         rb = engine.rekordbox
         self.rb_led, self.rb_txt = self._status(190, "REKORDBOX", "rekordbox", rb.front if rb else lambda: None,
-                                                "REKORDBOX: clic per aprirlo o portarlo in primo piano")
+                                                "REKORDBOX: click to open it or bring it to the front")
         self.midi_led, self.midi_txt = self._status(350, "MIDI", "midi", self.midi.reconnect,
-                                                    "MIDI: clic per ricollegare la FLX6")
+                                                    "MIDI: click to reconnect the FLX6")
         self.audio_led, self.audio_txt = self._status(510, "AUDIO", "audio", self.engine.restart, self._audio_hint)
-        cv.text(742 - 10, 34, "USCITA", F["silk"], C["silk2"], anchor="e")
+        cv.text(742 - 10, 34, "OUTPUT", F["silk"], C["silk2"], anchor="e")
         self.out_buttons = {name: LitButton(cv, 742 + i * 82, 17, 76, 30, OUTPUTS[name][0], F["btn"],
-                                            lambda n=name: self._pick_output(n), f"Uscita audio: {OUTPUTS[name][0]}")
+                                            lambda n=name: self._pick_output(n), f"Audio output: {OUTPUTS[name][0]}")
                             for i, name in enumerate(OUTPUTS)}
         cv.line(0, 62, W, 62, C["edge"])
 
@@ -1014,8 +1021,8 @@ class App:
         self._last = {}
         self.overlay_on = settings.data.get("overlay", True) is not False
         self.ov_button = LitButton(cv, 508, fy - 5, 92, 22, "OVERLAY", F["tag"], self._toggle_overlay,
-                                   "OVERLAY: quando MergeFX+ è ridotto a icona o coperto (es. da rekordbox) compare una "
-                                   "finestrella sempre in primo piano con FX 1 e FX 2 (trascinala; doppio clic = riapre "
+                                   "OVERLAY: when MergeFX+ is minimized or covered (e.g. by rekordbox) a small always-on-top "
+                                   "window shows FX 1 and FX 2 (drag it; double-click = reopens "
                                    "MergeFX+)", led="left")
         self.ov_button.set(self.overlay_on)
         self.overlay = Overlay(self)
@@ -1058,7 +1065,7 @@ class App:
     def ask_bpm(self):
         """Clic destro sui BPM: si scrivono a mano (MAN); vuoto = di nuovo AUTO."""
         tr = self.engine.tracker
-        s = simpledialog.askstring("BPM", "BPM del master (50–220), vuoto = AUTO:", parent=self.root,
+        s = simpledialog.askstring("BPM", "Master BPM (50–220), empty = AUTO:", parent=self.root,
                                    initialvalue=f"{tr.bpm:.1f}")
         if s is None:
             return
@@ -1081,7 +1088,7 @@ class App:
 
     def _audio_hint(self):
         route = f"{self.engine.route}   ·   " if self.engine.state == "ok" else ""
-        return f"AUDIO: {route}clic per riavviare (es. dopo aver riavviato rekordbox)"
+        return f"AUDIO: {route}click to restart (e.g. after restarting rekordbox)"
 
     # ---- comandi ----
     def _pick_output(self, name):
@@ -1164,10 +1171,10 @@ class App:
         # rekordbox: verde = aperto, ambra = si sta aprendo (l'audio aspetta), grigio = chiuso, rosso = non installato
         rb = e.rekordbox
         led, txt, color = {
-            "pronto": (C["ok"], "APERTO", C["txt"]),
-            "avvio": (C["amber"] if blink else C["off"], "IN AVVIO...", C["amber"]),
-            "spento": (C["off"], "CHIUSO", C["dim"]),
-        }.get(rb.status if rb else "", (C["red"], "NON TROVATO", C["red"]))
+            "pronto": (C["ok"], "OPEN", C["txt"]),
+            "avvio": (C["amber"] if blink else C["off"], "STARTING...", C["amber"]),
+            "spento": (C["off"], "CLOSED", C["dim"]),
+        }.get(rb.status if rb else "", (C["red"], "NOT FOUND", C["red"]))
         self._set(self.rb_led, fill=led)
         self._set(self.rb_txt, text=txt, fill=color)
 
@@ -1177,14 +1184,14 @@ class App:
             self._set(self.midi_txt, text=m.port_name[:16] or "FLX6", fill=C["txt"])
         else:
             self._set(self.midi_led, fill=C["red"])
-            self._set(self.midi_txt, text="NON TROVATA", fill=C["red"])
+            self._set(self.midi_txt, text="NOT FOUND", fill=C["red"])
 
         led, txt, color = {
             "ok": (C["ok"], f"{OUTPUTS[e.profile][0]}  ·  {e.latency_ms:.0f} ms" if e.profile else "", C["txt"]),
-            "avvio": (C["amber"], "AVVIO...", C["amber"]),
+            "avvio": (C["amber"], "STARTING...", C["amber"]),
             "attesa": (C["amber"], "REKORDBOX...", C["amber"]),
-            "errore": (C["red"], "ERRORE", C["red"]),
-        }.get(e.state, (C["off"], "SPENTO", C["dim"]))
+            "errore": (C["red"], "ERROR", C["red"]),
+        }.get(e.state, (C["off"], "OFF", C["dim"]))
         self._set(self.audio_led, fill=led)
         self._set(self.audio_txt, text=txt, fill=color)
         for name, b in self.out_buttons.items():
@@ -1194,27 +1201,27 @@ class App:
         e.peak_in = e.peak_out = 0.0
         self.meter_in.push(peak_in if e.state == "ok" else 0.0)
         self.meter_out.push(peak_out if e.state == "ok" else 0.0)
-        self._set(self.stats_txt, text=f"VUOTI {e.underruns}   ·   SCARTI {e.drops}" if e.state == "ok" else "")
+        self._set(self.stats_txt, text=f"UNDERRUNS {e.underruns}   ·   DROPS {e.drops}" if e.state == "ok" else "")
 
         # riga informazioni: suggerimento sotto il mouse > errori > avvisi > legenda comandi
         if self._hint:
             info, color = self._hint, C["txt"]
         elif e.state == "errore":
-            info, color = f"AUDIO: {e.error}  —  nuovo tentativo tra pochi secondi", C["red"]
+            info, color = f"AUDIO: {e.error}  —  retrying in a few seconds", C["red"]
         elif e.fx_error:
-            info, color = f"EFFETTO IN ERRORE (passa il suono pulito): {e.fx_error}", C["red"]
+            info, color = f"EFFECT ERROR (the clean sound passes through): {e.fx_error}", C["red"]
         elif not m.connected and m.error:
-            info, color = f"MIDI: {m.error}  (serve Windows 11 24H2+ per condividere la FLX6 con rekordbox)", C["red"]
+            info, color = f"MIDI: {m.error}  (Windows 11 24H2+ is needed to share the FLX6 with rekordbox)", C["red"]
         elif not m.connected:
-            info, color = "FLX6 non trovata: collegala (la cerco da solo ogni 2 s)", C["amber"]
+            info, color = "FLX6 not found: connect it (looking for it every 2 s)", C["amber"]
         elif e.kit_errors and any(u.mode == "xpad" for u in self.units):
-            info, color = f"X-PAD: WAV non caricati ({'; '.join(e.kit_errors)}): uso i suoni interni", C["amber"]
+            info, color = f"X-PAD: WAVs not loaded ({'; '.join(e.kit_errors)}): using the built-in sounds", C["amber"]
         elif e.state == "attesa":
-            info, color = "Aspetto rekordbox: l'audio parte appena ha aperto il cavo (qualche secondo dopo la sua finestra)", C["amber"]
+            info, color = "Waiting for rekordbox: audio starts as soon as it has opened the cable (a few seconds after its window)", C["amber"]
         elif e.state == "avvio":
-            info, color = "Avvio audio... (al primo avvio compila gli effetti: qualche secondo)", C["amber"]
+            info, color = "Starting audio... (on the very first start the effects are compiled: a few seconds)", C["amber"]
         elif rb is not None and rb.status == "non trovato":
-            info, color = "rekordbox non trovato in Program Files\\rekordbox: aprilo a mano (MergeFX+ funziona lo stesso)", C["amber"]
+            info, color = "rekordbox not found in Program Files\\rekordbox: open it by hand (MergeFX+ works anyway)", C["amber"]
         else:
             info, color = self._legend(), C["silk2"]
         self._set(self.info_txt, text=info, fill=color)

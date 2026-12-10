@@ -8,7 +8,7 @@ import tkinter as tk
 from fx_look import DISPLAY_FONTS, LABEL_FONTS, C, H, W, font_maker, window_scale
 
 SEGS = 30                        # segmenti della barra di caricamento
-REKORDBOX = {"avvio": ("SI STA APRENDO", "amber"), "pronto": ("GIÀ APERTO", "ok"), "non trovato": ("NON TROVATO", "red")}
+REKORDBOX = {"avvio": ("OPENING", "amber"), "pronto": ("ALREADY OPEN", "ok"), "non trovato": ("NOT FOUND", "red")}
 
 
 def _hex(h):

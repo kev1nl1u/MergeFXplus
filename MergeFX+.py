@@ -1,21 +1,21 @@
-r"""MergeFX+: effetti stile DJM sulle rotelle Merge FX della DDJ-FLX6, applicati all'audio di rekordbox.
+r"""MergeFX+: DJM-style effects on the DDJ-FLX6 Merge FX knobs, applied to rekordbox's audio.
 
-rekordbox (uscita "CABLE In 16ch") -> VB-CABLE -> MergeFX+ -> DDJ-FLX6 / casse PC   (effetti solo sul MASTER)
+rekordbox (output "CABLE In 16ch") -> VB-CABLE -> MergeFX+ -> DDJ-FLX6 / PC speakers   (effects on the MASTER only)
 
-Due sezioni: rotella Merge FX sinistra = FX 1, destra = FX 2. Ognuna, a scelta nella finestra:
-  TIME FX   effetti come i DJM (ECHO e DELAY da 1 ms, DUB ECHO, FILTER):
-              rotella = LEVEL/DEPTH, SHIFT + rotella = TIME, SELEZIONE = BEAT ▶ (SHIFT: BEAT ◀, da 1/16 a 1 ms),
-              ON = ON/OFF (spegnendo: RELEASE FX REVERB o CUT; DUB ECHO: mandata, tocca o tieni)
-  X-PAD     come sull'RMX-1000: ROLL del master o KICK / SNARE / CLAP / HI-HAT a tempo (BPM dal master):
-              rotella = beat (16 ... 1/32), SHIFT + rotella = volume, SELEZIONE = suono, ON tenuto = suona
-Mappature rekordbox: mapping\apply.ps1 -Profile MergeFX+ (tasti ON = "annulla Merge FX").
+Two sections: left Merge FX knob = FX 1, right = FX 2. Each one, chosen in the window:
+  TIME FX   DJM effects (ECHO and DELAY from 1 ms, DUB ECHO, FILTER):
+              knob = LEVEL/DEPTH, SHIFT + knob = TIME, SELECT = BEAT ▶ (SHIFT: BEAT ◀, from 1/16 to 1 ms),
+              ON = ON/OFF (switching off: RELEASE FX REVERB or CUT; DUB ECHO: send, tap or hold)
+  X-PAD     like the RMX-1000: master ROLL or KICK / SNARE / CLAP / HI-HAT in time (BPM from the master):
+              knob = beat (16 ... 1/32), SHIFT + knob = volume, SELECT = sound, hold ON = play
+rekordbox mapping: mapping\apply.ps1 -Profile MergeFX+ (ON buttons = "abort Merge FX").
 
-Apre anche rekordbox, se non è già aperto, e apre l'audio quando rekordbox è pronto.
+It also opens rekordbox, if it isn't open yet, and starts the audio when rekordbox is ready.
 
-Uso:  MergeFX+.bat                 (finestra senza console; l'uscita audio si sceglie nel programma)
-      python MergeFX+.py [flx6|pc]   (forza l'uscita)
-      python MergeFX+.py --no-rekordbox   (non aprire rekordbox)
-      python MergeFX+.py --list    (elenca i dispositivi audio)
+Usage:  MergeFX+.bat                      (window without console; the audio output is chosen in the program)
+        python MergeFX+.py [flx6|pc]      (force the output)
+        python MergeFX+.py --no-rekordbox (don't open rekordbox)
+        python MergeFX+.py --list         (list the audio devices)
 """
 import json
 import sys
@@ -45,7 +45,7 @@ class Settings:
             tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
             tmp.replace(self.path)
         except OSError as e:
-            print("impostazioni non salvate:", e, file=sys.stderr)
+            print("settings not saved:", e, file=sys.stderr)
 
 
 def single_instance():
@@ -129,18 +129,18 @@ def main():
     root.deiconify()
 
     try:                                     # numpy, numba, PortAudio, MIDI: qualche istante (di più al primo avvio)
-        splash.step("CARICO IL MOTORE AUDIO", 0.04)
+        splash.step("LOADING THE AUDIO ENGINE", 0.04)
         import numba  # noqa: F401           (con numpy: la parte più lunga)
-        splash.step("CERCO LE SCHEDE AUDIO", 0.6)
+        splash.step("LOOKING FOR AUDIO DEVICES", 0.6)
         import sounddevice  # noqa: F401
-        splash.step("PREPARO EFFETTI, X-PAD E FLX6", 0.75)
+        splash.step("PREPARING EFFECTS, X-PAD AND FLX6", 0.75)
         from fx_engine import OUTPUTS, AudioEngine, Flx6, FXUnit
         from fx_ui import App
     except Exception as e:                   # senza console l'errore va mostrato
         from tkinter import messagebox
-        messagebox.showerror(TITLE, f"{type(e).__name__}: {e}\n\nDipendenze: pip install -r requirements.txt")
+        messagebox.showerror(TITLE, f"{type(e).__name__}: {e}\n\nDependencies: pip install -r requirements.txt")
         raise
-    splash.step("APRO IL PANNELLO", 0.9)
+    splash.step("OPENING THE PANEL", 0.9)
 
     saved = settings.data.get("units")
     saved = [s if isinstance(s, dict) else {} for s in saved] if isinstance(saved, list) else []

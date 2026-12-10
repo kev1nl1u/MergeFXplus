@@ -353,9 +353,9 @@ class Effect:
     def legend(cls, short=False):
         """Comandi FLX6 per la riga in basso (short: insieme alla legenda dell'altra sezione)."""
         if short:
-            return f"{cls.name}:  rotella = {cls.level_short}  ·  SHIFT = {cls.time_label}  ·  {cls.on_legend}"
-        return (f"{cls.name}:  rotella = {cls.level_short}  ·  SHIFT+rotella = {cls.time_label}  ·  "
-                f"selezione = {'BEAT' if cls.beats else 'preset'} ▶ (SHIFT ◀)  ·  {cls.on_legend}")
+            return f"{cls.name}:  knob = {cls.level_short}  ·  SHIFT = {cls.time_label}  ·  {cls.on_legend}"
+        return (f"{cls.name}:  knob = {cls.level_short}  ·  SHIFT+knob = {cls.time_label}  ·  "
+                f"SELECT = {'BEAT' if cls.beats else 'preset'} ▶ (SHIFT ◀)  ·  {cls.on_legend}")
 
     @classmethod
     def fmt_level(cls, v):
@@ -396,7 +396,7 @@ class Echo(Effect):
     dei build-up) come a beat; a time corti volume costante. Delay frazionario con glide, taglio bassi, release con
     riverbero."""
     name = "ECHO"
-    hint = "ECHO (Beat FX dei DJM): TIME da 1 ms (rekordbox da 10) a 4000 ms o a BEAT; SHIFT+selezione da 1/16 = 1 ms"
+    hint = "ECHO (DJM Beat FX): TIME from 1 ms (rekordbox: from 10) to 4000 ms or BEAT; SHIFT+SELECT from 1/16 = 1 ms"
     releases = ("reverb", "cut")
     bands = True
     min_time_step = True         # BEAT ◀ da 1/16 = 1 ms (il build-up di Garrix: 1/16 e poi 1 ms di colpo)
@@ -507,7 +507,7 @@ class Delay(Echo):
     """DELAY dei DJM (Beat FX): una ripetizione sola, TIME 1-4000 ms o BEAT. A time cortissimi, mescolata
     all'originale, dà il suono "a pettine" (vuoto, metallico) che scivola cambiando il time."""
     name = "DELAY"
-    hint = "DELAY (Beat FX dei DJM): una ripetizione sola; a time cortissimi suono a pettine che scivola"
+    hint = "DELAY (DJM Beat FX): a single repeat; at very short times a gliding comb sound"
     feedback = 0.0
 
 
@@ -516,7 +516,7 @@ class DubEcho(Effect):
     e le ripetizioni continuano sopra la traccia, che va avanti pulita. SIZE/FEEDBACK, TIME (o BEAT dai BPM), TONE.
     Nel giro: senza bassi, più scuro a ogni ripetizione, saturazione morbida, time che scivola come un nastro."""
     name = "DUB ECHO"
-    hint = "DUB ECHO (Send FX del DJM-V10): tocca ON = mandata aperta/chiusa, tienilo = manda finché premi"
+    hint = "DUB ECHO (DJM-V10 Send FX): tap ON = send open/closed, hold it = send while pressed"
     category = "SEND FX"
     level_label = level_short = "FEEDBACK"
     level_knob = "SIZE/FEEDBACK"
@@ -526,9 +526,9 @@ class DubEcho(Effect):
     beat_default = BEATS.index(3 / 4)       # croma col punto: il classico del dub
     releases = ("send",)
     on_mode = "send"
-    on_legend = "ON = mandata (tocca o tieni)"
+    on_legend = "ON = send (tap or hold)"
     tone = True
-    tail_label = "CODA"
+    tail_label = "TAIL"
 
     def __init__(self, sr):
         super().__init__(sr)
@@ -579,7 +579,7 @@ class Filter(Effect):
     """FILTER come il Color FX dei DJM (sul master): COLOR a destra passa-alto (svuota i bassi nel build-up),
     a sinistra passa-basso, al centro spento; PARAMETER = risonanza. Il taglio scivola: niente click."""
     name = "FILTER"
-    hint = "FILTER (Color FX dei DJM) su tutto il master: COLOR a destra passa-alto, a sinistra passa-basso"
+    hint = "FILTER (DJM Color FX) on the whole master: COLOR right = high-pass, left = low-pass"
     category = "COLOR FX"
     level_label = "COLOR    LPF ◄  ► HPF"
     level_knob = level_short = "COLOR"
