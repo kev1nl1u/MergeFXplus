@@ -15,7 +15,8 @@ Each Merge FX knob becomes an effect section with two modes:
   (the tempo is detected from the master: rekordbox doesn't send its BPM).
 
 **Download**: the Windows installer is on the [Releases](https://github.com/kev1nl1u/MergeFXplus/releases) page
-(`MergeFX+-x.y.z-Setup.exe`). Python and all the libraries are included, and MergeFX+ updates itself.
+(`MergeFX+-x.y.z-Setup.exe`). Python, the libraries and the audio driver for rekordbox are included, and MergeFX+
+updates itself.
 
 ---
 
@@ -31,6 +32,7 @@ Each Merge FX knob becomes an effect section with two modes:
   - [8. Overlay](#8-overlay)
   - [9. Updates](#9-updates)
 - [Why an external program](#why-an-external-program)
+  - [The MergeFX+ audio driver](#the-mergefx-audio-driver)
 - [TIME FX mode in detail](#time-fx-mode-in-detail)
 - [X-PAD mode in detail](#x-pad-mode-in-detail)
 - [Installation](#installation)
@@ -51,26 +53,25 @@ Each Merge FX knob becomes an effect section with two modes:
 
 ### 1. Install (once)
 1. Run **`MergeFX+-x.y.z-Setup.exe`** from the [Releases](https://github.com/kev1nl1u/MergeFXplus/releases) page
-   (Windows 11 24H2 or later). Python and all the libraries are inside: nothing else to install for MergeFX+ itself.
-2. **VB-CABLE** (the free virtual audio cable by VB-Audio that carries rekordbox's audio to MergeFX+): if it's missing,
-   the installer offers its download page. Install it with *Install Driver* (as administrator) and restart Windows.
-3. **rekordbox → Preferences → Audio**: output device **CABLE In 16ch** (shown as **MergeFX+** if the installer
-   renamed it), Master Output **1/2**, Headphones Output **3/4**.
+   (Windows 11 24H2 or later). Everything is inside, including the audio driver that adds **MergeFX+** to rekordbox's
+   audio devices: nothing else to install, and no need to restart Windows.
+2. **rekordbox → Preferences → Audio**: audio device **MergeFX+**, Master Output **1/2**, Headphones Output **3/4**.
+   If rekordbox was open during the installation, close and reopen it first.
 
 The FLX6 mapping (Merge FX ON buttons = "abort Merge FX", so rekordbox never turns its own Merge FX on) installs
 itself the first time MergeFX+ opens rekordbox. Details, and running from the sources: [Installation](#installation).
 
 ```
-rekordbox ──(audio output "CABLE In 16ch": master 1/2, headphones 3/4)──► VB-CABLE ──► MergeFX+
-                                                                                          │
-     DDJ-FLX6 master 1/2 (with the effects) and headphones 3/4 (rekordbox CUE) ◄──────────┤  (or PC audio)
-     DDJ-FLX6 ──(MIDI: Merge FX knobs/buttons)────────────────────────────────────────────┘
+rekordbox ──(audio device "MergeFX+": master 1/2, headphones 3/4)──► MergeFX+
+                                                                         │
+     DDJ-FLX6 master 1/2 (with the effects) and headphones 3/4 (CUE) ◄───┤  (or PC audio)
+     DDJ-FLX6 ──(MIDI: Merge FX knobs/buttons)───────────────────────────┘
 ```
 
 ### 2. Start
-Start **MergeFX+** (Start menu or desktop; from the sources: `MergeFX+.bat`). A startup screen shows the loading steps, and **rekordbox opens too** if it isn't
-already running. MergeFX+ starts its audio only when rekordbox is ready (if it started earlier, the cable would
-deliver silence). Then the panel takes the place of the startup screen.
+Start **MergeFX+** (Start menu or desktop; from the sources: `MergeFX+.bat`). A startup screen shows the loading steps,
+and **rekordbox opens too** if it isn't already running. It works the other way round as well: open rekordbox, and its
+MergeFX+ audio device opens MergeFX+. The audio starts by itself as soon as both are open.
 
 ![Startup screen](docs/screenshot-startup.png)
 
@@ -174,7 +175,20 @@ rekordbox has no plugin/mod API, and:
 - rekordbox **doesn't send** the BPM or the time in ms to controllers (only the beat index, `FXnBeatMultiplier`).
 
 So the controller is read directly (Windows 11 24H2+ lets several programs open the same MIDI port), and rekordbox's
-audio goes through a virtual cable into the program, which applies the effects.
+audio goes into the program, which applies the effects and plays it on the FLX6 (or on the PC).
+
+### The MergeFX+ audio driver
+rekordbox gives its audio only to an audio device, so MergeFX+ brings its own: a small ASIO driver (`driver/`, one DLL
+that rekordbox loads itself; nothing runs in the Windows kernel). It has four outputs, master and headphones, and
+passes them to MergeFX+ through shared memory.
+
+- **One clock**: the FLX6 (or the PC) asks MergeFX+ for the next block, and the driver asks rekordbox. With a virtual
+  cable there are two clocks that slowly drift apart: more buffer, and a small click now and then.
+- **rekordbox never stops**: without MergeFX+ (closed, restarting, changing output) the driver goes on in silence, and
+  the sound comes back by itself. If MergeFX+ is closed when rekordbox opens the device, the driver opens it.
+- **Made for rekordbox**: 64-bit, 44.1 kHz only (the FLX6's). Other ASIO programs also list it, but they are untested.
+
+ASIO is a trademark and software of Steinberg Media Technologies GmbH.
 
 ## TIME FX mode in detail
 
@@ -268,14 +282,11 @@ lets MergeFX+ and rekordbox read the FLX6 at the same time (on 22H2 the port is 
 
 ### With the installer (recommended)
 1. **`MergeFX+-x.y.z-Setup.exe`** from the [Releases](https://github.com/kev1nl1u/MergeFXplus/releases) page:
-   it installs MergeFX+ in `Program Files` with Python and all the libraries, adds Start menu (and optionally
-   desktop) shortcuts, and can rename VB-CABLE's "CABLE In 16ch" output to **MergeFX+** in Windows, so rekordbox shows
-   that name (you can run `tools\rename_cable.ps1` in the program folder again later, as administrator). The
-   installer isn't signed: if Windows SmartScreen warns about an unknown app, *More info → Run anyway*.
-2. **VB-CABLE** (https://vb-audio.com/Cable/): if it's missing, the installer offers its download page. Unzip it,
-   run `VBCABLE_Setup_x64.exe` as administrator, *Install Driver*, restart Windows.
-3. **rekordbox → Preferences → Audio**, as below.
-4. The **FLX6 mapping** installs itself: before opening rekordbox, MergeFX+ adds its two rows (the Merge FX ON buttons
+   it installs MergeFX+ in `Program Files` with Python and all the libraries, registers the
+   [audio driver](#the-mergefx-audio-driver) and adds Start menu (and optionally desktop) shortcuts. The installer
+   isn't signed: if Windows SmartScreen warns about an unknown app, *More info → Run anyway*.
+2. **rekordbox → Preferences → Audio**, as below.
+3. The **FLX6 mapping** installs itself: before opening rekordbox, MergeFX+ adds its two rows (the Merge FX ON buttons
    become "abort Merge FX") to rekordbox's user mapping and keeps all your other rows (a copy of your file goes to
    `%APPDATA%\MergeFX+\mapping-backup`). If rekordbox is already open it waits: close rekordbox and restart MergeFX+.
 
@@ -285,43 +296,53 @@ lets MergeFX+ and rekordbox read the FLX6 at the same time (on 22H2 the port is 
    ```
    pip install -r requirements.txt
    ```
-2. **VB-CABLE** (https://vb-audio.com/Cable/) → install the driver.
+2. The **audio driver**: it comes with the installer, and it works with the sources too (it only opens the installed
+   copy if no MergeFX+ is running). Without it: [VB-CABLE](#vb-cable-instead-of-the-driver).
 3. **rekordbox → Preferences → Audio**, as below.
 4. The FLX6 mapping installs itself as above; by hand, with rekordbox closed:
    `powershell -ExecutionPolicy Bypass -File mapping\apply.ps1 -Profile MergeFX+`.
 
 ### rekordbox audio settings
 **rekordbox → Preferences → Audio**:
-- output device: **CABLE In 16ch (VB-Audio Virtual Cable)**, or **MergeFX+ (VB-Audio Virtual Cable)** if renamed
-- Master Output: **Output channel 1 / 2**
-- Headphones Output: **Output channel 3 / 4** (MergeFX+ sends them to the FLX6 headphones, so CUE works; the effects
-  are on the master only)
+- audio device: **MergeFX+** (not in the list? Close and reopen rekordbox: it looks for new devices when it starts)
+- Master Output: channels **1 / 2** (Master L / R)
+- Headphones Output: channels **3 / 4** (Headphones L / R): MergeFX+ sends them to the FLX6 headphones, so CUE works;
+  the effects are on the master only
+
+rekordbox remembers these settings. The speakers are chosen in MergeFX+: **DDJ-FLX6** or **PC AUDIO**, top right.
+
+### VB-CABLE instead of the driver
+MergeFX+ also takes rekordbox's audio from [VB-CABLE](https://vb-audio.com/Cable/), the free virtual cable by VB-Audio,
+as it did before it had a driver: in rekordbox choose the device **CABLE In 16ch (VB-Audio Virtual Cable)**, with the
+same channels. MergeFX+ notices by itself which of the two rekordbox is using. The cable adds more delay and a small
+click now and then ([why](#the-mergefx-audio-driver)); if you use the driver, you don't need it.
 
 ## Usage and command line
 
 - Start **MergeFX+** (installed: Start menu or desktop; from the sources: double-click **`MergeFX+.bat`**): the window
   opens (no console) and **rekordbox opens too** if it isn't already open
-  (the most recent version installed in `Program Files\rekordbox`). MergeFX+'s audio starts when rekordbox is ready
-  (AUDIO light "REKORDBOX..." in the meantime). Mode of each knob, audio output (**DDJ-FLX6** or **PC AUDIO**, top
-  right), effects, release, bands, tone, X-PAD sounds, overlay and window position are saved in
+  (the most recent version installed in `Program Files\rekordbox`). MergeFX+'s audio starts when rekordbox opens its
+  audio device (AUDIO light "REKORDBOX..." in the meantime). Mode of each knob, audio output (**DDJ-FLX6** or
+  **PC AUDIO**, top right), effects, release, bands, tone, X-PAD sounds, overlay and window position are saved in
   `%APPDATA%\MergeFX+\settings.json` (it stays when MergeFX+ is updated).
 - Only one copy at a time: launching it again brings the open window to the front.
 - From the command line (installed: `"C:\Program Files\MergeFX+\MergeFX+.exe"` instead of `python MergeFX+.py`):
   ```
   python MergeFX+.py                 # window (with a console: useful to see errors)
   python MergeFX+.py flx6            # force the FLX6 output (WASAPI shared, 4 channels, 44.1 kHz)
-  python MergeFX+.py pc              # force the PC Realtek speakers (WASAPI exclusive, 48 kHz)
+  python MergeFX+.py pc              # force the PC Realtek speakers (WASAPI exclusive)
   python MergeFX+.py --no-rekordbox  # don't open rekordbox (it still follows it if you open it yourself)
   python MergeFX+.py --list          # list the audio devices
   python MergeFX+.py --selftest x.txt  # check imports, effects, audio and MIDI libraries (used by the build)
   ```
-- If rekordbox is closed and reopened, MergeFX+ reopens the audio by itself when it's ready. In any case a **click on
-  the AUDIO light** restarts the audio, like closing and reopening the program.
+- If rekordbox is closed and reopened, the audio comes back by itself. In any case a **click on the AUDIO light**
+  restarts MergeFX+'s audio, like closing and reopening the program.
 - If the FLX6 is unplugged or missing at startup, the program looks for it every 2 s (click the MIDI light to force it).
 - For the X-PAD: your own sounds in `%APPDATA%\MergeFX+\samples` (they reload by themselves).
-- Errors end up in `%APPDATA%\MergeFX+\MergeFX+.log`.
+- Errors end up in `%APPDATA%\MergeFX+\MergeFX+.log`; what rekordbox asks the audio driver, in `driver.log` next to it.
 
-Added latency: ~48 ms (FLX6, WASAPI shared) / ~36 ms (PC audio).
+Added latency, shown next to the AUDIO light: ~48 ms (FLX6, WASAPI shared) / ~36 ms (PC audio) with VB-CABLE; about
+17 / 13 ms less with the MergeFX+ driver (computed, not yet measured on a real FLX6).
 
 ## Parameters
 
@@ -370,22 +391,23 @@ Audio and controller, at the top of `fx_engine.py`:
 
 | Parameter | Default | Effect |
 |---|---|---|
-| `OUTPUTS` | flx6, pc | selectable outputs (device, host API, channels, exclusive, sample rate) |
+| `OUTPUTS` | flx6, pc | selectable outputs (device, host API, channels, exclusive, sample rate with VB-CABLE: with the driver it's always 44.1 kHz) |
 | `BLOCK` | 128 | samples per block (~2.9 ms) |
-| `IN_CHANNELS` | 4 | channels read from the cable: 1/2 master, 3/4 rekordbox headphones (a 2-channel cable also works: headphones = master) |
-| `HEADPHONES_FALLBACK` | True | FLX6: until rekordbox sends something on the headphone channels of the cable, the headphones get the master |
+| `DRIVER_GONE_S` | 2 | driver silent for this long: rekordbox was closed or uses another device (back to waiting, or to VB-CABLE) |
+| `IN_CHANNELS` | 4 | channels read from VB-CABLE: 1/2 master, 3/4 rekordbox headphones (a 2-channel cable also works: headphones = master) |
+| `HEADPHONES_FALLBACK` | True | FLX6: until rekordbox sends something on the headphone channels (3/4), the headphones get the master |
 | `LEVEL_TURNS` | 0.5 | knob turns for 0 → 100% (TIME FX; FILTER: from the center to one end); SHIFT: 1 turn = the whole TIME |
 | `HOLD_S` | 0.3 | DUB ECHO: ON held longer than this = send only while pressed |
 | `CENTER_DETENT` | 0.03 | FILTER: dead zone in the middle of the knob (3% of the travel ≈ 5°) |
 | `KNOB_TICKS_PER_TURN` | 2400 | ticks per knob turn (measured) |
-| `RETRY_S` / `STALL_S` | 5 / 1.5 | new attempt after an audio error / audio considered stopped after this many seconds without data from the cable |
+| `RETRY_S` / `STALL_S` | 5 / 1.5 | new attempt after an audio error / audio considered stopped after this many seconds without a block |
 
 rekordbox, at the top of `fx_rekordbox.py`:
 
 | Parameter | Default | Effect |
 |---|---|---|
-| `READY_DELAY_S` | 5 | after rekordbox's window appears, wait this long before opening the audio |
-| `LAUNCH_TIMEOUT_S` | 90 | if the window isn't seen, the audio starts anyway after this many seconds |
+| `READY_DELAY_S` | 5 | after rekordbox's window appears, wait this long before opening VB-CABLE (the driver doesn't need it) |
+| `LAUNCH_TIMEOUT_S` | 90 | if the window isn't seen, rekordbox counts as open anyway after this many seconds |
 
 X-PAD, at the top of `fx_xpad.py` (divisions in `DIVS`) and `XPAD_TICKS_PER_STEP` in `fx_engine.py`:
 
@@ -460,27 +482,36 @@ MergeFX+ was born. Profile: `mapping\apply.ps1 -Profile time-knob`.
 | Merge FX in the mapping | type `RotaryAsKnob`, option `RO` → can't be reassigned |
 | Buttons | reassignable, one function per control |
 | rekordbox echo | minimum time 10 ms |
+| rekordbox audio devices | it also lists third-party ASIO drivers (`HKLM\SOFTWARE\ASIO`) and loads them in its own process: seen in a [FlexASIO log](https://github.com/dechamps/FlexASIO/discussions/167) with rekordbox 6.6.5 |
 | FLX6 audio on Windows | device "Line (DDJ-FLX6)" ("Linea (DDJ-FLX6)" on Italian Windows; found by the "DDJ-FLX6" part), 4 channels (1/2 master, 3/4 headphones); only WASAPI shared at 44.1 kHz works (WDM-KS/exclusive don't) |
 
 ## Troubleshooting
 
 - **Windows SmartScreen: "Windows protected your PC"** when running the installer → it isn't signed with a paid
   certificate: *More info → Run anyway*.
-- **"VB-CABLE not found"** at the bottom (red AUDIO light) → install VB-CABLE: click the message for its download page.
+- **MergeFX+ isn't among rekordbox's audio devices** → close and reopen rekordbox: it looks for new devices when it
+  starts. If it still isn't there, run the installer again.
+- **"MergeFX+ audio driver not installed"** at the bottom → it comes with the installer: click the message for the
+  download page.
 - **Red MIDI light with `PortMidi: Host error`** → Windows without multi-client MIDI (24H2+ needed).
-- **No audio** → rekordbox doesn't output to "CABLE In 16ch", or the audio needs a restart (click the AUDIO light).
-  IN meter still = no audio from the cable. MergeFX+ restarts the audio by itself if the cable stops sending data or
-  if rekordbox is reopened.
+- **No audio** → if the AUDIO light says "REKORDBOX..." or the IN meter doesn't move, nothing arrives from rekordbox:
+  choose the audio device **MergeFX+** with Master Output on channels 1 / 2 (see
+  [rekordbox audio settings](#rekordbox-audio-settings)). If IN moves but you hear nothing: check the **OUTPUT** choice,
+  then click the AUDIO light.
+- **rekordbox says it can't use the MergeFX+ device** → `%APPDATA%\MergeFX+\driver.log` tells what rekordbox asked and
+  what the driver answered: attach it to an [issue](https://github.com/kev1nl1u/MergeFXplus/issues).
 - **rekordbox doesn't open** → red REKORDBOX light "NOT FOUND": it isn't in `Program Files\rekordbox\<version>`;
   open it by hand (MergeFX+ follows it anyway).
-- **The headphones always play the master / CUE doesn't work** → in rekordbox set Headphones Output to
-  **Output channel 3 / 4** of CABLE In 16ch (see [Installation](#installation)). Until something arrives on those
-  channels, MergeFX+ puts the master in the headphones, so they're never silent; hover the AUDIO light to see where
+- **The headphones always play the master / CUE doesn't work** → in rekordbox set Headphones Output to channels
+  **3 / 4** (see [rekordbox audio settings](#rekordbox-audio-settings)). Until something arrives on those channels,
+  MergeFX+ puts the master in the headphones, so they're never silent; hover the AUDIO light to see where
   the headphones come from ("headphones: rekordbox CUE" or "headphones: master"). The headphone mix is rekordbox's,
   so the master you hear there doesn't have the MergeFX+ effects.
-- **Distortion / glitches with the PC speakers** → use 48 kHz (already set in the `pc` profile).
-- **Rare small clicks** → the clocks of VB-CABLE and of the output card drift; the buffer drops a block now and then
-  (DROPS counter at the bottom right).
+- **Small clicks with the MergeFX+ driver** (the UNDERRUNS counter at the bottom right goes up) → rekordbox was late with
+  a block, usually because the PC is busy. Each time, MergeFX+ keeps a little more sound ready (3 ms more delay, up to
+  30 ms of sound), so it should stop by itself.
+- **Small clicks with VB-CABLE** (DROPS counter) → the clocks of the cable and of the output card drift, and the buffer
+  drops a block now and then: use the MergeFX+ driver.
 - **"STARTING..." for a few seconds on the first start** → numba compiles the effects (then it takes them from the
   cache); it happens before the audio opens, so the stream doesn't stall.
 - **The ON button turns on the real Merge FX** → the FLX6 mapping isn't installed: close rekordbox and MergeFX+, then
@@ -494,8 +525,21 @@ MergeFX+ was born. Profile: `mapping\apply.ps1 -Profile time-knob`.
 
 GitHub Actions (`.github/workflows/build.yml`) builds MergeFX+ on Windows: the exe with PyInstaller
 (`packaging/MergeFX+.spec`: Python and the libraries inside, MergeFX+'s own code kept as source in `_internal/app`
-so numba can cache the compiled effects in `%LOCALAPPDATA%\MergeFX+\numba-cache`), a self-test of the exe
-(`--selftest`), then the installer with Inno Setup (`packaging/MergeFX+.iss`).
+so numba can cache the compiled effects in `%LOCALAPPDATA%\MergeFX+\numba-cache`), the audio driver with Visual Studio
+(`driver/CMakeLists.txt`), then the installer with Inno Setup (`packaging/MergeFX+.iss`). Three tests stop the build if
+something is wrong:
+
+- `MergeFX+.exe --selftest`: libraries, effects, audio and MIDI inside the exe;
+- `driver/test_driver.py`: loads the driver, makes the same calls as rekordbox and checks every sample that comes out;
+- `packaging/test_installer.py`: installs, opens the driver, updates while it's in use, uninstalls. On your own PC it
+  would remove your MergeFX+: run it only on a virtual machine.
+
+The driver on your PC (with the Visual Studio Build Tools and CMake):
+```
+cmake -S driver -B build/driver -A x64
+cmake --build build/driver --config Release
+python driver/test_driver.py build/driver/Release/mergefx_asio.dll
+```
 
 - **Every push to `main`**: a test installer (`x.y.z-dev.N`) among the artifacts of the workflow run.
 - **A version**: push a tag, e.g. `git tag v1.0.1 && git push origin v1.0.1`. The workflow writes the version into
@@ -510,7 +554,8 @@ MergeFX+.bat          quick start from the sources, without console
 fx_ui.py              DJM-style GUI (tkinter), TIME FX and X-PAD faces, overlay
 fx_look.py            shared look: sizes, fonts, colors (THEME)
 fx_splash.py          startup screen (tkinter only: it shows up before numpy, numba and audio)
-fx_engine.py          FX sections, audio (cable -> effects -> output), FLX6 MIDI
+fx_engine.py          FX sections, audio (rekordbox -> effects -> output), FLX6 MIDI
+fx_asio.py            rekordbox's audio from the MergeFX+ driver (memory shared with it)
 fx_effects.py         TIME FX effects like the DJM (ECHO, DELAY, DUB ECHO, FILTER, FX FREQUENCY, release reverb), numba kernels
 fx_xpad.py            X-PAD: tempo detection, ROLL, drums (synthesized or from samples/)
 fx_rekordbox.py       opens rekordbox together with MergeFX+ and notices when it's ready or restarted
@@ -518,8 +563,9 @@ fx_mapping.py         installs the FLX6 mapping in rekordbox (before opening it)
 fx_update.py          update check (GitHub Releases) and download of the new installer
 fx_paths.py           program folder and user data folder (%APPDATA%\MergeFX+)
 fx_version.py         version number (written by the build for each release)
-packaging/            exe and installer: launcher, PyInstaller spec, Inno Setup script, icon, rename_cable.ps1
-.github/workflows/    Windows build, self-test, installer and Releases
+driver/               MergeFX+ audio driver for rekordbox (ASIO, C++) and its test
+packaging/            exe and installer: launcher, PyInstaller spec, Inno Setup script, icon, installer test
+.github/workflows/    Windows build, tests, installer and Releases
 docs/                 screenshots
 rmx_lite.py           RMX Lite (paused)        config.toml  RMX Lite scenes
 time_knob.py          Time Knob (paused)
@@ -541,8 +587,9 @@ tools/                loopMIDI utility
 - [x] Effects aligned with the DJM-A9 / DJM-V10: ranges, BEAT, ON/OFF, FX FREQUENCY, TONE, names
 - [x] Renamed to MergeFX+, English UI
 - [x] Windows installer (Python and libraries included) with automatic updates from GitHub Releases
-- [ ] VB-CABLE inside the installer (needs VB-Audio's permission) or our own "MergeFX+" ASIO driver instead of it
+- [x] Our own MergeFX+ audio driver in the installer, instead of VB-CABLE: one device to choose in rekordbox, less delay,
+      no clicks from clock drift
+- [ ] Try the driver with the real rekordbox 7 and FLX6 (so far with a program that makes the same calls as rekordbox)
 - [ ] More DJM effects (SHIMMER, TRIPLET FILTER, TRIPLET ROLL, master isolator) and more release FX
 - [ ] Effect choice from the FLX6 (e.g. SHIFT + ON button: note 49, `MFXnAbort` in the rekordbox mapping)
-- [ ] Adaptive resampling to remove the clicks from clock drift
 - [ ] Headphone output (channels 3/4) separate from the master

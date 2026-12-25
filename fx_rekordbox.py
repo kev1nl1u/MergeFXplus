@@ -1,7 +1,8 @@
 """rekordbox insieme a MergeFX+: trova l'installazione, lo apre e si accorge di quando è pronto o viene riavviato.
 
-L'audio di MergeFX+ va aperto DOPO che rekordbox ha aperto il cavo virtuale (se rekordbox parte dopo, dal cavo
-arriva silenzio finché non si riapre l'audio): per questo AudioEngine aspetta che qui risulti "pronto".
+Con il driver MergeFX+ (fx_asio) l'audio si collega da solo.  Il cavo virtuale invece va aperto DOPO che lo ha aperto
+rekordbox (se rekordbox parte dopo, dal cavo arriva silenzio finché non si riapre l'audio): per questo AudioEngine
+aspetta che qui risulti "pronto".
 Solo Windows (ctypes, nessuna dipendenza); altrove rekordbox risulta sempre "non trovato".
 """
 import glob
@@ -94,7 +95,7 @@ class Rekordbox:
     """Stato di rekordbox per MergeFX+.  status: "spento" | "avvio" | "pronto" | "non trovato".
 
     poll() va chiamato ogni ~2 s (dal thread di servizio dell'audio): restituisce True quando rekordbox
-    è appena diventato pronto (aperto ora o riaperto), cioè quando l'audio di MergeFX+ va (ri)aperto."""
+    è appena diventato pronto (aperto ora o riaperto), cioè quando il cavo virtuale va (ri)aperto."""
 
     def __init__(self):
         self.path = find_rekordbox()
@@ -104,7 +105,7 @@ class Rekordbox:
 
     @property
     def waiting(self):
-        """L'audio deve aspettare: rekordbox si sta aprendo."""
+        """rekordbox si sta aprendo: il cavo virtuale deve aspettare."""
         return self.status == "avvio"
 
     def launch(self):

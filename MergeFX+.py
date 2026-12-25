@@ -1,6 +1,6 @@
 r"""MergeFX+: DJM-style effects on the DDJ-FLX6 Merge FX knobs, applied to rekordbox's audio.
 
-rekordbox (output "CABLE In 16ch") -> VB-CABLE -> MergeFX+ -> DDJ-FLX6 / PC speakers   (effects on the MASTER only)
+rekordbox (output "MergeFX+", its own audio driver) -> MergeFX+ -> DDJ-FLX6 / PC speakers   (effects on the MASTER only)
 
 Two sections: left Merge FX knob = FX 1, right = FX 2. Each one, chosen in the window:
   TIME FX   DJM effects (ECHO and DELAY from 1 ms, DUB ECHO, FILTER):
@@ -10,7 +10,8 @@ Two sections: left Merge FX knob = FX 1, right = FX 2. Each one, chosen in the w
               knob = beat (16 ... 1/32), SHIFT + knob = volume, SELECT = sound, hold ON = play
 rekordbox mapping: mapping\apply.ps1 -Profile MergeFX+ (ON buttons = "abort Merge FX").
 
-It also opens rekordbox, if it isn't open yet, and starts the audio when rekordbox is ready.
+It also opens rekordbox, if it isn't open yet, and starts the audio as soon as rekordbox plays through it.
+Without the driver (it comes with the installer) rekordbox can use VB-CABLE instead: output "CABLE In 16ch".
 
 Usage:  MergeFX+.bat                      (window without console; the audio output is chosen in the program)
         python MergeFX+.py [flx6|pc]      (force the output)
@@ -108,14 +109,15 @@ def selftest(out):
         import numba
         import numpy
         import sounddevice as sd
-        import fx_mapping, fx_ui, fx_update  # noqa: F401
+        import fx_asio, fx_mapping, fx_ui, fx_update  # noqa: F401
         from fx_effects import warm_up
         from fx_xpad import warm_up as xpad_warm_up
         from midi_io import mido
         warm_up()
         xpad_warm_up()
         lines += [f"numpy {numpy.__version__}, numba {numba.__version__}", sd.get_portaudio_version()[1],
-                  f"audio devices: {len(sd.query_devices())}", f"midi inputs: {mido.get_input_names()}"]
+                  f"audio devices: {len(sd.query_devices())}", f"midi inputs: {mido.get_input_names()}",
+                  f"audio driver installed: {fx_asio.installed()}"]
         ok = True
     except Exception:
         lines.append(traceback.format_exc())

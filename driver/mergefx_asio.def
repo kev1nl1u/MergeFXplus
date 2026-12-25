@@ -1,0 +1,4 @@
+LIBRARY mergefx_asio
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE

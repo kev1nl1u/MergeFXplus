@@ -1,4 +1,4 @@
-# Costruisce MergeFX+ per Windows: exe (PyInstaller) e installer (Inno Setup).
+# Costruisce MergeFX+ per Windows: exe (PyInstaller), driver audio (Visual Studio) e installer (Inno Setup).
 # - push su main: installer tra gli "artifacts" della run (per provarlo prima di pubblicarlo)
 # - tag vX.Y.Z: in più una Release su GitHub con l'installer, che MergeFX+ trova da solo all'avvio (tasto UPDATE)
 name: Build Windows installer
@@ -51,6 +51,14 @@ jobs:
           Get-Content selftest.txt
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      - name: Audio driver
+        run: |
+          cmake -S driver -B build/driver -A x64
+          cmake --build build/driver --config Release
+
+      - name: Test of the driver (with a fake rekordbox)
+        run: python driver/test_driver.py build/driver/Release/mergefx_asio.dll
+
       - name: Installer (Inno Setup)
         shell: pwsh
         run: |
@@ -58,6 +66,10 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
           & $iscc "/DAppVersion=$env:VERSION" "packaging\MergeFX+.iss"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Test of the installer (install, open the driver, update while in use, uninstall)
+        shell: bash
+        run: python packaging/test_installer.py dist/installer/*.exe
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,4 +1,4 @@
-; Installer di MergeFX+ (Inno Setup 6). Lo costruisce GitHub Actions dopo PyInstaller:
+; Installer di MergeFX+ (Inno Setup 6). Lo costruisce GitHub Actions dopo l'exe (PyInstaller) e il driver audio (driver/):
 ;   ISCC /DAppVersion=1.2.3 packaging\MergeFX+.iss   ->   dist\installer\MergeFX+-1.2.3-Setup.exe
 ; Impostazioni e log restano in %APPDATA%\MergeFX+ (non vengono toccati da aggiornamenti e disinstallazione).
 
@@ -6,6 +6,13 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+
+; Il driver lo carica rekordbox, nel suo processo. La cartella ha il nome preso dal contenuto della DLL: un driver nuovo
+; va accanto al vecchio e un aggiornamento non tocca mai un file che rekordbox sta usando.
+#define DriverId "{93881513-DEF2-4BF4-8587-8D7DB1025985}"
+#define DriverSource SourcePath + "..\build\driver\Release\mergefx_asio.dll"
+#define DriverTag Copy(GetSHA256OfFile(DriverSource), 1, 8)
+#define DriverDll "{app}\driver\" + DriverTag + "\mergefx_asio.dll"
 
 [Setup]
 AppId={{8C4E5B1A-3F2D-4B7E-9A61-2D5C7E0F4A13}
@@ -32,9 +39,11 @@ CloseApplications=yes
 RestartApplications=no
 WizardStyle=modern
 
+[Messages]
+FinishedLabel=[name] is installed. In rekordbox, open Preferences > Audio and choose:%n%n      Audio device:  MergeFX+%n      Master Output:  1 / 2%n      Headphones Output:  3 / 4%n%nIf rekordbox is open, close and reopen it first.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "renamecable"; Description: "Show the VB-CABLE output as ""MergeFX+"" in rekordbox (renames ""CABLE In 16ch"" in Windows)"; GroupDescription: "rekordbox"
 
 [InstallDelete]
 ; la versione precedente: via i suoi file prima di copiare i nuovi (niente moduli vecchi rimasti)
@@ -42,36 +51,42 @@ Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\MergeFX+\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "rename_cable.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "{#DriverSource}"; DestDir: "{#ExtractFileDir(DriverDll)}"; Flags: ignoreversion uninsrestartdelete; Check: not FileExists(ExpandConstant('{#DriverDll}'))
+
+[Registry]
+; l'elenco dei driver ASIO di Windows, dove guarda rekordbox, e la DLL da caricare
+Root: HKLM; Subkey: "SOFTWARE\ASIO\{#AppName}"; ValueType: string; ValueName: "CLSID"; ValueData: "{{#DriverId}"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\ASIO\{#AppName}"; ValueType: string; ValueName: "Description"; ValueData: "{#AppName}"
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{{#DriverId}"; ValueType: string; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{{#DriverId}\InprocServer32"; ValueType: string; ValueData: "{#DriverDll}"
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{{#DriverId}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Both"
 
 [Icons]
 Name: "{autoprograms}\MergeFX+"; Filename: "{app}\MergeFX+.exe"
 Name: "{autodesktop}\MergeFX+"; Filename: "{app}\MergeFX+.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tools\rename_cable.ps1"""; Flags: runhidden waituntilterminated; Tasks: renamecable
 ; installazione normale: casella "Apri MergeFX+"; aggiornamento dal programma (/SILENT): lo riapre da solo
 Filename: "{app}\MergeFX+.exe"; Description: "{cm:LaunchProgram,MergeFX+}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\MergeFX+.exe"; Flags: nowait skipifnotsilent
+Filename: "{app}\MergeFX+.exe"; Flags: nowait runasoriginaluser skipifnotsilent
 
 [Code]
-function VBCableInstalled: Boolean;
-var
-  Code: Integer;
-begin
-  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -Command "if (Get-CimInstance Win32_SoundDevice | Where-Object { $_.Name -like ''*VB-Audio*Cable*'' }) { exit 0 } else { exit 1 }"',
-    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
-end;
-
+// Via i driver delle versioni precedenti. Quello che rekordbox ha ancora caricato resta, fino al prossimo aggiornamento.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Code: Integer;
+  Dir: String;
+  Found: TFindRec;
 begin
-  if (CurStep = ssPostInstall) and (not WizardSilent) and (not VBCableInstalled) then
-    if MsgBox('MergeFX+ needs VB-CABLE, the free virtual audio cable by VB-Audio, to receive rekordbox''s audio.' + #13#10#13#10 +
-              'Open its download page now? Unzip it, run VBCABLE_Setup_x64.exe as administrator, click "Install Driver" and restart Windows.' + #13#10#13#10 +
-              'Then in rekordbox, Preferences > Audio: output CABLE In 16ch (or MergeFX+), Master Output 1/2, Headphones Output 3/4.',
-              mbConfirmation, MB_YESNO) = IDYES then
-      ShellExec('open', 'https://vb-audio.com/Cable/', '', '', SW_SHOWNORMAL, ewNoWait, Code);
+  if CurStep <> ssPostInstall then
+    Exit;
+  Dir := ExpandConstant('{app}\driver\');
+  if FindFirst(Dir + '*', Found) then
+    try
+      repeat
+        if (Found.Name <> '.') and (Found.Name <> '..') and (Found.Name <> '{#DriverTag}') then
+          DelTree(Dir + Found.Name, True, True, True);
+      until not FindNext(Found);
+    finally
+      FindClose(Found);
+    end;
 end;

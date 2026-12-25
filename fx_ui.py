@@ -18,11 +18,12 @@ from tkinter import simpledialog
 
 import numpy as np
 
+import fx_asio
 import fx_mapping
 from fx_effects import EFFECTS
 from fx_engine import OUTPUTS, SAMPLES
 from fx_paths import FROZEN
-from fx_update import Updater, run_installer
+from fx_update import RELEASES, Updater, run_installer
 from fx_version import VERSION
 from fx_look import DISPLAY_FONTS, LABEL_FONTS, C, H, W, font_maker, window_scale   # colori, caratteri, dimensioni
 from fx_xpad import DIV_LABELS, DIVS, SOUND_LABELS, SOUNDS
@@ -36,6 +37,7 @@ MODE_CHOICES = (("time", "TIME FX", "TIME FX: DJM effects on the knob (echo from
 TEMPO_STATUS = {"auto": ("AUTO", "ok"), "tap": ("TAP", "txt"), "tieni": ("HOLD", "amber"), "cerco": ("SEARCH...", "dim"),
                 "man": ("MAN", "txt")}
 BPM_HINT = "BPM: click in time = TAP  ·  mouse wheel = ±0.1  ·  right-click = type them (MAN; AUTO to go back)"
+CHOOSE = f"in rekordbox Preferences > Audio choose {fx_asio.NAME} (Master Output 1/2, Headphones Output 3/4)"
 
 
 def _rgb(h):
@@ -1029,6 +1031,7 @@ class App:
         cv.tag_bind("info", "<Enter>", lambda e: cv.config(cursor="hand2" if self._info_link else ""))
         cv.tag_bind("info", "<Leave>", lambda e: cv.config(cursor=""))
         self._heard = False                                          # arrivato audio da rekordbox (da quando è aperto)
+        self._driver = fx_asio.installed()                           # rekordbox può scegliere l'uscita MergeFX+
         self.updater = Updater(FROZEN or os.environ.get("MERGEFX_UPDATE_CHECK") == "1")   # dai sorgenti: git
         self.up_button, self._up_fy = None, fy
         self._last = {}
@@ -1220,7 +1223,8 @@ class App:
             self._heard = True
         self.meter_in.push(peak_in if e.state == "ok" else 0.0)
         self.meter_out.push(peak_out if e.state == "ok" else 0.0)
-        self._set(self.stats_txt, text=f"UNDERRUNS {e.underruns}   ·   DROPS {e.drops}" if e.state == "ok" else "")
+        drops = f"   ·   DROPS {e.drops}" if e.source == "cable" else ""
+        self._set(self.stats_txt, text=f"UNDERRUNS {e.underruns}{drops}" if e.state == "ok" else "")
 
         # aggiornamento (solo exe): tasto UPDATE; scaricato l'installer, lo avvia e si chiude (lui riapre MergeFX+)
         up = self.updater
@@ -1242,10 +1246,6 @@ class App:
         link = None
         if self._hint:
             info, color = self._hint, C["txt"]
-        elif e.state == "errore" and "CABLE Output" in e.error:
-            info, color = ("VB-CABLE not found: it carries rekordbox's audio to MergeFX+. Click here to download it "
-                           "(free), install it and restart Windows", C["red"])
-            link = "https://vb-audio.com/Cable/"
         elif e.state == "errore":
             info, color = f"AUDIO: {e.error}  —  retrying in a few seconds", C["red"]
         elif e.fx_error:
@@ -1256,8 +1256,15 @@ class App:
             info, color = "FLX6 not found: connect it (looking for it every 2 s)", C["amber"]
         elif e.kit_errors and any(u.mode == "xpad" for u in self.units):
             info, color = f"X-PAD: WAVs not loaded ({'; '.join(e.kit_errors)}): using the built-in sounds", C["amber"]
+        elif e.state == "attesa" and rb is not None and rb.waiting:
+            info, color = "Waiting for rekordbox: audio starts as soon as it is open", C["amber"]
+        elif e.state == "attesa" and not self._driver:
+            info, color = "MergeFX+ audio driver not installed: click here to download the installer, then run it", C["red"]
+            link = RELEASES
+        elif e.state == "attesa" and rb is not None and rb.status == "spento":
+            info, color = "rekordbox is closed: click REKORDBOX to open it", C["amber"]
         elif e.state == "attesa":
-            info, color = "Waiting for rekordbox: audio starts as soon as it has opened the cable (a few seconds after its window)", C["amber"]
+            info, color = f"No audio from rekordbox yet: {CHOOSE}", C["amber"]
         elif e.state == "avvio":
             info, color = "Starting audio... (on the very first start the effects are compiled: a few seconds)", C["amber"]
         elif rb is not None and rb.status == "non trovato":
@@ -1268,10 +1275,12 @@ class App:
         elif fx_mapping.STATUS == "pending":
             info, color = ("FLX6 mapping not installed yet (rekordbox was already open): close rekordbox and MergeFX+, "
                            "then start MergeFX+ again"), C["amber"]
-        elif (e.state == "ok" and not self._heard and (rb is None or rb.status == "pronto")
-              and time.monotonic() - e._ok_since > 20):
-            info, color = ("No audio from rekordbox yet: in rekordbox Preferences > Audio choose CABLE In 16ch "
-                           "(Master Output 1/2, Headphones Output 3/4)"), C["amber"]
+        elif (e.state == "ok" and e.source == "cable" and not self._heard and (rb is None or rb.status == "pronto")
+              and now - e._ok_since > 20):
+            choose = CHOOSE if self._driver else CHOOSE.replace(fx_asio.NAME, "CABLE In 16ch")
+            info, color = f"No audio from rekordbox yet: {choose}", C["amber"]
+        elif e.state == "ok" and e.source == "cable" and self._driver and self._heard and now - e._ok_since < 60:
+            info, color = f"Now without VB-CABLE, less delay: {CHOOSE}", C["amber"]
         else:
             info, color = self._legend(), C["silk2"]
         self._info_link = link

@@ -8,8 +8,8 @@ import sys
 
 def _deps():
     """Mai chiamata: elenca a PyInstaller cosa importa il codice in app/ (così lo include nell'exe)."""
-    import ctypes, faulthandler, json, shutil, traceback, tkinter.messagebox  # noqa: F401,E401
-    import fx_engine, fx_mapping, fx_paths, fx_splash, fx_ui, fx_update, fx_version, midi_io  # noqa: F401,E401
+    import ctypes, faulthandler, json, shutil, traceback, tkinter.messagebox, winreg  # noqa: F401,E401
+    import fx_asio, fx_engine, fx_mapping, fx_paths, fx_splash, fx_ui, fx_update, fx_version, midi_io  # noqa: F401,E401
     import mido.backends.pygame  # noqa: F401
 
 

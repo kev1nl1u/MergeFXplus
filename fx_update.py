@@ -11,6 +11,7 @@ from fx_version import VERSION
 
 REPO = "kev1nl1u/MergeFXplus"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES = f"https://github.com/{REPO}/releases/latest"        # la pagina, da aprire nel browser
 INSTALLER_SUFFIX = "-Setup.exe"
 
 

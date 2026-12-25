@@ -1,4 +1,4 @@
-"""Motore di MergeFX+: sezioni FX (stato dei comandi), audio (cavo virtuale -> effetti -> uscita) e FLX6 (MIDI).
+"""Motore di MergeFX+: sezioni FX (stato dei comandi), audio (rekordbox -> effetti -> uscita) e FLX6 (MIDI).
 
 Ogni rotella Merge FX è una sezione in modo TIME FX (effetto audio stile DJM) o X-PAD (roll e batteria a tempo,
 vedi fx_xpad.py).  Thread: audio (callback PortAudio), servizio audio (avvio/riavvio/controlli), MIDI (FLX6), GUI.
@@ -15,6 +15,7 @@ import traceback
 import numpy as np
 import sounddevice as sd
 
+import fx_asio
 import fx_paths
 from fx_effects import EFFECTS, warm_up
 from fx_xpad import DIVS, OLD_DIVS, SOUNDS, BeatTracker, XPad, load_kit, warm_up as xpad_warm_up
@@ -22,17 +23,19 @@ from midi_io import mido
 
 # ---------------- audio ----------------
 BLOCK = 128                      # ~2,9 ms
-IN_API = "Windows WDM-KS"        # cavo virtuale
+ENGINE_S = 0.010                 # WASAPI condiviso: il mixer di Windows, dopo il buffer dell'uscita
+DRIVER_GONE_S = 2                # driver MergeFX+ fermo da così tanto: rekordbox è chiuso o ha cambiato uscita
+IN_API = "Windows WDM-KS"        # cavo virtuale (VB-CABLE): si usa solo se rekordbox non usa il driver MergeFX+
 IN_DEV = "CABLE Output"          # lato "uscita" del cavo virtuale (rekordbox scrive su "CABLE In 16ch")
 IN_CHANNELS = 4                  # dal cavo: 1/2 master, 3/4 cuffie di rekordbox (Headphones Output = canali 3/4)
 OUTPUTS = {
-    # nome: (etichetta, parte del nome dispositivo, host API, canali, WASAPI esclusivo, frequenza)
+    # nome: (etichetta, parte del nome dispositivo, host API, canali, WASAPI esclusivo, frequenza con il cavo)
     "flx6": ("DDJ-FLX6", "DDJ-FLX6", "Windows WASAPI", 4, False, 44100),   # FLX6: solo condiviso 4 canali 44,1 kHz
     "pc":   ("PC AUDIO", "Realtek", "Windows WASAPI", 2, True, 48000),     # casse del PC: esclusivo 48 kHz
 }
-HEADPHONES_FALLBACK = True       # FLX6: finché da rekordbox non arriva niente sui canali cuffie del cavo, in cuffia il master
+HEADPHONES_FALLBACK = True       # FLX6: finché da rekordbox non arriva niente sui canali cuffie (3/4), in cuffia il master
 RETRY_S = 5                      # dispositivo assente / audio fermo: riprova ogni RETRY_S secondi
-STALL_S = 1.5                    # nessun blocco dal cavo per STALL_S secondi = audio fermo
+STALL_S = 1.5                    # nessun blocco per STALL_S secondi = audio fermo
 
 # ---------------- FLX6 ----------------
 MIDI_PORT = "FLX6"               # parte del nome della porta MIDI
@@ -303,6 +306,16 @@ def find_device(name, kind, api, channels):
     raise RuntimeError(f"{'input' if kind == 'input' else 'output'} \"{name}\" ({api}) not found")
 
 
+def find_cable():
+    """(dispositivo, canali) del cavo virtuale: 4 canali, o 2 (niente cuffie da rekordbox); None se non c'è."""
+    for channels in (IN_CHANNELS, 2):
+        try:
+            return find_device(IN_DEV, "input", IN_API, channels), channels
+        except RuntimeError:
+            pass
+    return None
+
+
 def _xpad_div(xpad):
     """Suddivisione X-PAD salvata ("beats"; le versioni precedenti salvavano l'indice "div" in OLD_DIVS)."""
     beats = xpad.get("beats")
@@ -317,22 +330,27 @@ def _detent(k, dz):
 
 
 class AudioEngine:
-    """rekordbox -> cavo virtuale (WDM-KS) -> unità FX in serie -> uscita (WASAPI).
+    """rekordbox -> unità FX in serie -> uscita (WASAPI).
 
+    Il suono di rekordbox arriva (source) dal driver MergeFX+ (fx_asio) se rekordbox lo sta usando, altrimenti dal cavo
+    virtuale (WDM-KS) se c'è: si passa dall'uno all'altro da soli.  Con il driver il ritmo lo dà l'uscita, che chiede
+    ogni blocco a rekordbox; con il cavo gli stream sono due, con in mezzo un buffer per la differenza tra i clock.
     Avvio, riavvio e controlli girano in un thread di servizio, così la GUI non si blocca mai.
     Se il dispositivo manca o l'audio si ferma riprova da solo ogni RETRY_S secondi.
-    Con rekordbox (fx_rekordbox.Rekordbox) l'audio si apre solo quando rekordbox è pronto, e si riapre
+    Con rekordbox (fx_rekordbox.Rekordbox) il cavo si apre solo quando rekordbox è pronto, e si riapre
     da solo se rekordbox viene riavviato (altrimenti dal cavo arriverebbe silenzio).
     state: "avvio" | "attesa" (di rekordbox) | "ok" | "errore" | "stop"."""
 
     def __init__(self, units, bpm_hint=None, rekordbox=None):
         self.units = units
         self.rekordbox = rekordbox
+        self.driver = fx_asio.Driver()
+        self.source = ""                      # "driver" | "cable" | "" = ancora da nessuno dei due
         self._rb_check = 0.0
         self.profile = None
         self.state, self.error, self.fx_error = "stop", "", ""
         self.route = ""                       # nomi dei dispositivi aperti
-        self.hp_live = False                  # FLX6: cuffie di rekordbox in arrivo dal cavo (3/4), altrimenti il master
+        self.hp_live = False                  # FLX6: cuffie di rekordbox in arrivo (3/4), altrimenti il master
         self._in_ch = self._out_ch = 2
         self.latency_ms = 0.0
         self.peak_in = self.peak_out = 0.0    # picchi dall'ultima lettura (li azzera la GUI)
@@ -340,8 +358,8 @@ class AudioEngine:
         self.tracker = BeatTracker(44100, *([bpm_hint] if bpm_hint else []))   # BPM e beat del master (X-PAD)
         self.kit_loaded, self.kit_errors = [], []   # suoni X-PAD presi da samples/ ed eventuali errori
         self._kit_sig, self._kit_check = None, 0.0
-        self._clock = 0                       # campioni ricevuti dal cavo da quando lo stream è aperto
-        self._mark = None                     # (campione, ora) dell'ultimo blocco: per TAP e spie del beat
+        self._clock = 0                       # campioni ricevuti da rekordbox da quando l'audio è aperto
+        self._mark = None                     # (campione, ora in cui si sente) dell'ultimo blocco: per TAP e spie del beat
         self._cmds = queue.Queue()
         self._streams = ()
         self._compiled = False
@@ -364,12 +382,12 @@ class AudioEngine:
         self._done.wait(timeout)
 
     def _now_heard(self):
-        """Campione dell'ingresso che si sente adesso (l'uscita è in ritardo di latency_ms)."""
+        """Campione dell'ingresso che si sente adesso."""
         mark = self._mark
         if self.state != "ok" or mark is None:
             return None
         c, t = mark
-        return c + (time.monotonic() - t - self.latency_ms / 1000) * self._sr
+        return c + (time.monotonic() - t) * self._sr
 
     def tap(self):
         """TAP dalla GUI, a tempo con quello che si sente."""
@@ -394,7 +412,7 @@ class AudioEngine:
                 if self.state == "ok":
                     _safe(self.tracker.analyze)          # tempo e beat del master, ogni mezzo secondo
                     _safe(self._check_samples)
-                cmd = self._rekordbox_tick() or self._watchdog()
+                cmd = self._driver_tick() or self._rekordbox_tick() or self._watchdog()
                 if cmd is None:
                     continue
             self._close_streams()
@@ -404,20 +422,25 @@ class AudioEngine:
                 return
             self._open(cmd)
 
+    def _driver_tick(self):
+        """rekordbox ha cominciato a usare il driver MergeFX+, o ha smesso: l'audio si riapre da lì, o senza."""
+        away = self.driver.away()
+        return self.profile if (away > DRIVER_GONE_S if self.source == "driver" else away < 1) else None
+
     def _rekordbox_tick(self):
-        """Ogni 2 s: rekordbox appena pronto (aperto o riaperto) -> riapre l'audio; finita l'attesa -> lo apre."""
+        """Ogni 2 s: rekordbox appena pronto (aperto o riaperto) -> riapre il cavo; finita l'attesa -> lo apre."""
         rb = self.rekordbox
         now = time.monotonic()
-        if rb is None or now < self._rb_check or self.state == "avvio":
+        if rb is None or now < self._rb_check:
             return None
         self._rb_check = now + 2
+        waited = rb.waiting
         try:
             ready = rb.poll()
         except Exception:
             traceback.print_exc()
             return None
-        if self.profile and (ready and self.state in ("ok", "errore", "attesa")
-                             or self.state == "attesa" and not rb.waiting):
+        if self.source != "driver" and (ready or self.state == "attesa" and waited and not rb.waiting):
             return self.profile
         return None
 
@@ -431,7 +454,7 @@ class AudioEngine:
         if not all(s.active for s in self._streams):
             problem = "audio stream interrupted"
         elif now - self._t_in > STALL_S:
-            problem = "no audio from the virtual cable"
+            problem = "the audio output has stopped" if self.source == "driver" else "no audio from the virtual cable"
         else:
             return None
         if now - self._ok_since > 10:        # prima volta: riapre subito
@@ -449,44 +472,79 @@ class AudioEngine:
                 warm_up()                        # compila i kernel PRIMA di aprire l'audio
                 xpad_warm_up()
                 self._compiled = True
-            if self.rekordbox is not None and self.rekordbox.waiting:
-                self.state = "attesa"            # rekordbox si sta aprendo: l'audio dopo, quando ha aperto il cavo
+            self.source = "driver" if self.driver.away() < 1 else ""
+            if not self.source and self.rekordbox is not None and self.rekordbox.waiting:
+                self.state = "attesa"            # rekordbox si sta aprendo: il driver parte da solo, il cavo va aperto dopo
                 return
             if not self._fresh:
                 sd._terminate(); sd._initialize()   # rilegge i dispositivi (FLX6 ricollegata, rekordbox riavviato...)
             self._fresh = False
-            try:
-                i_in, in_ch = find_device(IN_DEV, "input", IN_API, IN_CHANNELS), IN_CHANNELS
-            except RuntimeError:                 # cavo a 2 canali: niente cuffie da rekordbox (in cuffia il master)
-                i_in, in_ch = find_device(IN_DEV, "input", IN_API, 2), 2
+            cable = None if self.source else find_cable()
+            if cable:
+                self.source = "cable"
+            elif not self.source:
+                self.state = "attesa"            # niente cavo: si aspetta che rekordbox usi il driver
+                return
             i_out = find_device(dev, "output", api, out_ch)
+            if self.source == "driver":
+                sr = self.driver.rate
             kit = self._load_kit(sr)
             for u in self.units:
                 u.prepare(sr, kit)
             self.tracker.reset(sr)
             self._clock, self._mark = 0, None
-            self._in_ch, self._out_ch, self._sr = in_ch, out_ch, sr
-            self.hp_live = False                 # cuffie di rekordbox arrivate dal cavo (3/4): da lì seguono il CUE
-            self._fifo = collections.deque()     # due flussi separati (WDM-KS non fa duplex tra dispositivi diversi)
-            self._buffered = 0
-            self._blk_in = self._blk_out = BLOCK
+            self._in_ch, self._out_ch, self._sr = cable[1] if cable else fx_asio.CHANNELS, out_ch, sr
+            self.hp_live = False                 # cuffie di rekordbox arrivate (3/4): da lì seguono il CUE
             self._playing = False
             self.drops = self.underruns = 0
             self._t_in = time.monotonic()
-            kw = dict(samplerate=sr, blocksize=BLOCK, dtype="float32", latency="low")
-            si = sd.InputStream(device=i_in, channels=in_ch, callback=self._in_cb, **kw)
-            self._streams = (si,)
-            so = sd.OutputStream(device=i_out, channels=out_ch, callback=self._out_cb,
-                                 extra_settings=sd.WasapiSettings(exclusive=True) if exclusive else None, **kw)
-            self._streams = (si, so)
-            si.start(); so.start()
-            self.latency_ms = (si.latency + so.latency + self._target() / sr) * 1000
-            self.route = f"{sd.query_devices(i_in)['name']}  ->  {sd.query_devices(i_out)['name']}"
+            if cable:
+                self._open_cable(cable[0], i_out, exclusive)
+            else:
+                self._open_driver(i_out, exclusive)
             self._ok_since = self._t_in = time.monotonic()
             self.state = "ok"
         except Exception as e:
             self._close_streams()
             self._fail(str(e) or type(e).__name__)
+
+    def _open_driver(self, i_out, exclusive):
+        """Un solo stream, l'uscita: il suo callback chiede i blocchi al driver."""
+        so, exclusive = self._open_output(i_out, exclusive, self._driver_cb)
+        self._streams = (so,)
+        self._shared, self._out_s = not exclusive, so.latency + (0 if exclusive else ENGINE_S)
+        so.start()                               # in silenzio finché il driver non ha pronto il primo suono
+        ready = (4 if exclusive else 3) * BLOCK  # da tenere pronto: in esclusivo il buffer dell'uscita è più corto
+        self.driver.attach(ready, round(self._out_s * self._sr))
+        self.latency_ms = (so.latency + ready / self._sr) * 1000
+        self.route = f"rekordbox ({fx_asio.NAME} driver)  ->  {sd.query_devices(i_out)['name']}"
+
+    def _open_cable(self, i_in, i_out, exclusive):
+        """Due stream separati (WDM-KS non fa duplex tra dispositivi diversi) con in mezzo _fifo."""
+        self._fifo = collections.deque()
+        self._buffered = 0
+        self._blk_in = self._blk_out = BLOCK
+        si = sd.InputStream(device=i_in, channels=self._in_ch, callback=self._in_cb, **self._stream_args())
+        self._streams = (si,)
+        so, _ = self._open_output(i_out, exclusive, self._out_cb)
+        self._streams = (si, so)
+        si.start(); so.start()
+        self.latency_ms = (si.latency + so.latency + self._target() / self._sr) * 1000
+        self.route = f"{sd.query_devices(i_in)['name']}  ->  {sd.query_devices(i_out)['name']}"
+
+    def _stream_args(self):
+        return dict(samplerate=self._sr, blocksize=BLOCK, dtype="float32", latency="low")
+
+    def _open_output(self, device, exclusive, callback):
+        """(stream, esclusivo). Se la scheda non accetta così (frequenza, o esclusivo vietato in Windows) si passa dal
+        mixer di Windows, che converte: più ritardo, ma suona."""
+        extra = sd.WasapiSettings(exclusive=True) if exclusive else None
+        kw = dict(device=device, channels=self._out_ch, callback=callback, **self._stream_args())
+        try:
+            return sd.OutputStream(extra_settings=extra, **kw), exclusive
+        except sd.PortAudioError:
+            traceback.print_exc()
+            return sd.OutputStream(extra_settings=sd.WasapiSettings(auto_convert=True), **kw), False
 
     def _fail(self, msg):
         self.error = msg
@@ -518,6 +576,7 @@ class AudioEngine:
                     u.xp.kit = kit
 
     def _close_streams(self):
+        self.driver.detach()
         for s in self._streams:
             try:
                 s.close()
@@ -533,12 +592,12 @@ class AudioEngine:
         + 10 ms (WASAPI condiviso lavora a raffiche di 10 ms)."""
         return self._blk_in + self._blk_out + self._sr // 100
 
-    def _in_cb(self, indata, frames, t, status):
-        self._t_in = now = time.monotonic()
+    def _render(self, indata, heard):
+        """Un blocco di rekordbox (master 1/2, cuffie 3/4) con gli effetti, per l'uscita. heard: ora in cui si sentirà."""
         clock = self._clock
-        self._clock += frames
-        self._mark = (clock, now)
-        out = np.zeros((frames, self._out_ch), dtype=np.float32)
+        self._clock += len(indata)
+        self._mark = (clock, heard)
+        out = np.zeros((len(indata), self._out_ch), dtype=np.float32)
         x = indata[:, :2]
         try:
             self.tracker.feed(x)                 # il tempo si ricava dal master pulito
@@ -560,6 +619,33 @@ class AudioEngine:
             elif HEADPHONES_FALLBACK:
                 out[:, 2:4] = out[:, :2]
         self.peak_in = max(self.peak_in, float(np.abs(indata[:, :2]).max()))
+        return out
+
+    def _driver_cb(self, outdata, frames, t, status):
+        """Uscita con il driver MergeFX+: chiede a rekordbox il prossimo blocco."""
+        self._t_in = now = time.monotonic()
+        d = self.driver
+        if self._shared:                         # suono già dato a Windows: si può aspettare rekordbox finché non finisce
+            left = t.outputBufferDacTime - t.currentTime
+            wait, heard = min(0.010, left - 0.003), now + left + ENGINE_S
+        else:
+            wait, heard = 0.0015, now + self._out_s
+        if not self._playing:
+            self._playing = d.full
+        x = d.take(frames, wait) if self._playing else None
+        if x is None:
+            outdata[:] = 0
+            if self._playing and d.running:      # rekordbox in ritardo: da adesso più suono pronto
+                self.underruns += 1
+                self.latency_ms += d.more(BLOCK, self._sr // 33) / self._sr * 1000
+            self._playing = False
+            return
+        outdata[:] = self._render(x, heard)
+        self.peak_out = max(self.peak_out, float(np.abs(outdata).max()))
+
+    def _in_cb(self, indata, frames, t, status):
+        self._t_in = now = time.monotonic()
+        out = self._render(indata, now + self.latency_ms / 1000)
         with self._lock:
             self._blk_in = max(self._blk_in, frames)
             self._fifo.append(out)
