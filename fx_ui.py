@@ -29,7 +29,7 @@ from fx_look import DISPLAY_FONTS, LABEL_FONTS, C, H, W, font_maker, window_scal
 from fx_xpad import DIV_LABELS, DIVS, SOUND_LABELS, SOUNDS
 
 FPS = 30                         # letture dello stato al secondo
-RELEASE_LABELS = {"reverb": "REVERB", "cut": "CUT", "send": "SEND"}
+RELEASE_LABELS = {"reverb": "REVERB", "cut": "CUT", "tail": "TAIL", "send": "SEND"}
 LEGEND_XPAD = ("X-PAD:  knob = beat  ·  SHIFT+knob = volume  ·  SELECT = sound ▶ (SHIFT ◀)  ·  hold ON = play",
                "X-PAD:  knob = beat  ·  SHIFT = volume  ·  hold ON = play")      # corta: insieme a un'altra
 MODE_CHOICES = (("time", "TIME FX", "TIME FX: DJM effects on the knob (echo from 1 ms, delay, dub echo, filter)"),
@@ -562,6 +562,7 @@ class UnitView:
     def _release_hint(mode):
         return {"reverb": "RELEASE REVERB: switching off, the original comes back full and the echo fades into a reverb (~2 s)",
                 "cut": "RELEASE CUT: switching off, the effect stops at once",
+                "tail": "RELEASE TAIL: switching off, the original comes back full, the repeats run out by themselves",
                 "send": "SEND: tap ON = send open/closed, hold it = send while pressed; the repeats keep going",
                 }.get(mode, mode)
 

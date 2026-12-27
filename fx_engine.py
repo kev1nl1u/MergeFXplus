@@ -229,7 +229,7 @@ class FXUnit:
         return min(hi, max(lo, self._beat_ms(beats[self.beat])))
 
     def toggle(self):
-        """ON/OFF come sui DJM: accende o spegne; allo spegnimento il RELEASE FX scelto (REVERB / CUT)."""
+        """ON/OFF come sui DJM: accende o spegne; allo spegnimento il RELEASE FX scelto (REVERB / CUT / TAIL)."""
         with self.lock:
             if self.on:
                 self._release = (self.level, self.release_mode)

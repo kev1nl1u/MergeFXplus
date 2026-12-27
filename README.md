@@ -123,8 +123,8 @@ he always makes the same move, in the last 1–2 bars before the drop.
    SHIFT + knob to the left), and hold it for 1–3 s, until the drop.
 3. While the tension rises you can turn the knob up: in his build-ups it stays between **20 and 50%** (above that it
    gets more "robotic").
-4. At the drop (in the gap right before it) press **ON** → off at once: RELEASE FX = **CUT** (with REVERB a tail
-   remains).
+4. At the drop (in the gap right before it) press **ON** → off at once: RELEASE FX = **CUT** (with REVERB or
+   TAIL the echo rings on).
 
 Optional: FX FREQUENCY without LOW, to leave the kick alone.
 
@@ -199,8 +199,8 @@ effect, with the DJM names. Controls like the DJM Beat FX section: **knob = LEVE
 
 | Effect | On the DJM | Knob | SHIFT + knob | SELECT | ON button |
 |---|---|---|---|---|---|
-| **ECHO** | Beat FX ECHO | LEVEL/DEPTH | TIME 1–4000 ms | BEAT (1 ms) → 1/16 → 1/8 → 1/4 → 1/2 → 3/4 → 1 → 2 → 4 → 8 → 16 | ON/OFF (switching off: REVERB or CUT) |
-| **DELAY** | Beat FX DELAY | LEVEL/DEPTH | TIME 1–4000 ms | BEAT like ECHO | ON/OFF (switching off: REVERB or CUT) |
+| **ECHO** | Beat FX ECHO | LEVEL/DEPTH | TIME 1–4000 ms | BEAT (1 ms) → 1/16 → 1/8 → 1/4 → 1/2 → 3/4 → 1 → 2 → 4 → 8 → 16 | ON/OFF (switching off: REVERB, CUT or TAIL) |
+| **DELAY** | Beat FX DELAY | LEVEL/DEPTH | TIME 1–4000 ms | BEAT like ECHO | ON/OFF (switching off: REVERB, CUT or TAIL) |
 | **DUB ECHO** | Send FX DUB ECHO (V10) | SIZE/FEEDBACK | TIME 10–4000 ms | BEAT 1/16 … 16 (starts at 3/4) | send: **tap** = open/closed, **hold** = while pressed |
 | **FILTER** | Color FX FILTER | COLOR: right high-pass, left low-pass, center off | PARAMETER = resonance | 20 → 40 → 60 → 80 % | ON/OFF |
 
@@ -211,12 +211,15 @@ effect, with the DJM names. Controls like the DJM Beat FX section: **knob = LEVE
   ECHO and DELAY, from 1/16 it goes to **1 ms** (the TIME knob fully left) in one go, and SELECT from 1 ms goes back
   to 1/16. There is also a **1ms** button on the screen.
 - **ECHO**: repeats that fade (each at 67% of the previous one), tuned on the DJM Martin Garrix uses in his DJ mix
-  (see the build-up above): the original stays full and the repeats add up, growing with LEVEL/DEPTH (100% = the
-  first repeat as loud as the original). No damping: at 1 ms the metallic comb reaches the highs, like on the DJM.
+  (see the build-up above). LEVEL/DEPTH works as on the DJM: up to the middle the original stays full and the repeats
+  add up; from there on the original fades away, and at 100% only the echo is left. No damping: at 1 ms the metallic
+  comb reaches the highs, like on the DJM.
   At short times (up to 20 ms) the volume stays constant; above 60 ms ("beat" echo) it isn't compensated, so the tail
   keeps going when the music stops (at high LEVEL/DEPTH everything drops a little to make room for the repeats).
-  The time glides (~40 ms), the echo has no lows. Switching off: **REVERB** (the original comes back full and the echo
-  fades into a ~2 s reverb) or **CUT** (out in 10 ms).
+  The time glides (~40 ms). The echo has no lows until the original fades away. Pressing ON, the echo of what was just
+  playing is already there, as on the DJM-900. Switching off: **REVERB** (the original comes back full and
+  the echo fades into a ~2 s reverb), **CUT** (out in 10 ms) or **TAIL** (the original comes back full and the repeats
+  run out by themselves, as on the DJM).
 - **DELAY**: like the DJM DELAY, one single repeat. At very short times, mixed with the original, it gives the "comb"
   sound (hollow, metallic) that glides when you turn the time.
 - **FX FREQUENCY** (ECHO and DELAY, like the LOW / MID / HI buttons of the DJM-A9): on the screen, the effect only
@@ -351,10 +354,10 @@ Effect sound, at the top of `fx_effects.py`. ECHO (and DELAY):
 | Parameter | Default | Effect |
 |---|---|---|
 | `FEEDBACK` | 0.67 | each repeat relative to the previous one (measured on the DJM: 0.6–0.7; higher = more "robotic"; above 0.95 it howls) |
-| `WET_MAX` | 1.0 | volume of the first repeat at LEVEL/DEPTH 100% (the original stays full) |
+| `WET_MAX` | 1.0 | volume of the first repeat at LEVEL/DEPTH 100% |
 | `DAMP_HZ` | 0 | damping of the repeats (0 = none, like the DJM; e.g. 6000 = darker and softer) |
 | `GLIDE_MS` | 40 | how fast the time glides |
-| `WET_LOWCUT_HZ` | 150 | low cut of the echo |
+| `WET_LOWCUT_HZ` | 150 | low cut of the echo (the lows come back as the original fades away) |
 | `LOUDNESS_MATCH` | True | constant volume at short times (up to `LONG_FROM_MS`) |
 | `RELEASE_RT60_S` | 2.0 | length of the reverb tail (RELEASE FX = REVERB) |
 | `RELEASE_GAIN` | 1.0 | reverb volume |
@@ -366,7 +369,9 @@ Effect sound, at the top of `fx_effects.py`. ECHO (and DELAY):
 |---|---|---|
 | `BEATS` | 1/16 … 16 | values of the SELECT button (BEAT) |
 | `LONG_FROM_MS` / `LONG_FULL_MS` | 20 / 60 | between these times the constant volume fades out: the "beat" echo isn't compensated (the tail stays) |
-| `LONG_HEADROOM` | 0.3 | beat echo at LEVEL/DEPTH 100%: how much everything (original and repeats) drops to make room |
+| `LONG_HEADROOM` | 0.3 | beat echo: how much everything (original and repeats) drops to make room as LEVEL/DEPTH goes up |
+| `DRY_FROM` | 0.5 | LEVEL/DEPTH from which the original fades away: 100% = echo only, as on the DJM (1 = it always stays) |
+| `PREFILL` | True | at ON the echo of what was just playing is already there (False = it starts from nothing, as on the DJM-800) |
 | `FADE_MS` | 10 | fade of ON/OFF and of the bands (no clicks) |
 | `WARM_MS` | 150 | after ON the constant volume adapts quickly (no volume spike) |
 | `FX_FREQ_HZ` | 250 / 2500 | FX FREQUENCY band crossovers (Linkwitz-Riley, 24 dB/octave) |
@@ -439,8 +444,9 @@ Made to run next to rekordbox:
 - GUI in **tkinter** (included in Python, ~4 MB): everything is drawn on a Canvas, updated 30 times per second only
   where something changes; minimized, it does no work. ~1% of a core.
 - **No scipy**: high-pass filter, mix and limiter live in numba kernels.
-- Effect off = **no audio processing**. While working: ECHO / DELAY ~0.6% of a core (~1% with split FX FREQUENCY
-  bands), FILTER 0.65%, DUB ECHO ~0.45% (the classic version of the echo took ~13%).
+- Effect off = **the music passes untouched** (ECHO and DELAY only store it for the next ON: ~0.2% of a core, ~0.5%
+  with split FX FREQUENCY bands). While working: ECHO / DELAY ~0.8% (~1.2% with split bands), FILTER 0.65%,
+  DUB ECHO ~0.45% (the classic version of the echo took ~13%).
   Memory for times up to 4 s: ~2 MB per selected effect, ~1.4 MB for the ROLL.
 - X-PAD: tempo detection ~0.2% all the time; while playing 0.15% (ROLL) – 0.9% (snare at 1/32, 8 overlapping hits).
 - RAM ~180 MB: ~125 MB are numba/LLVM, the price for processing the audio sample by sample with very little CPU.

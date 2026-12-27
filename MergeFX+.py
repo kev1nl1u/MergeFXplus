@@ -5,7 +5,7 @@ rekordbox (output "MergeFX+", its own audio driver) -> MergeFX+ -> DDJ-FLX6 / PC
 Two sections: left Merge FX knob = FX 1, right = FX 2. Each one, chosen in the window:
   TIME FX   DJM effects (ECHO and DELAY from 1 ms, DUB ECHO, FILTER):
               knob = LEVEL/DEPTH, SHIFT + knob = TIME, SELECT = BEAT ▶ (SHIFT: BEAT ◀, from 1/16 to 1 ms),
-              ON = ON/OFF (switching off: RELEASE FX REVERB or CUT; DUB ECHO: send, tap or hold)
+              ON = ON/OFF (switching off: RELEASE FX REVERB, CUT or TAIL; DUB ECHO: send, tap or hold)
   X-PAD     like the RMX-1000: master ROLL or KICK / SNARE / CLAP / HI-HAT in time (BPM from the master):
               knob = beat (16 ... 1/32), SHIFT + knob = volume, SELECT = sound, hold ON = play
 rekordbox mapping: mapping\apply.ps1 -Profile MergeFX+ (ON buttons = "abort Merge FX").

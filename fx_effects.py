@@ -17,10 +17,10 @@ from numba import njit
 # (29 ms), poi TIME tutto a sinistra (1 ms) fino al drop. Lo stesso eco a 29 ms e a 1 ms: l'originale resta,
 # le ripetizioni si sommano (pettine uguale fino a 20 kHz, nessuno smorzamento), feedback 0,6-0,7.
 FEEDBACK = 0.67                  # ogni ripetizione al 67% della precedente (più alto = più "robotico"; oltre 0,95 fischia)
-WET_MAX = 1.0                    # LEVEL/DEPTH 100%: prima ripetizione forte quanto l'originale (Garrix sta tra 20 e 50%)
+WET_MAX = 1.0                    # volume della prima ripetizione a LEVEL/DEPTH 100% (Garrix sta tra 20 e 50%)
 DAMP_HZ = 0                      # smorzamento delle ripetizioni: 0 = nessuno, come il DJM (es. 6000 = più scure/morbide)
 GLIDE_MS = 40                    # quanto "scivola" il time quando lo cambi (0 = scatto secco)
-WET_LOWCUT_HZ = 150              # taglia i bassi dell'eco sotto questa frequenza: niente rimbombo
+WET_LOWCUT_HZ = 150              # taglia i bassi dell'eco sotto qui: niente rimbombo (tornano se l'originale sparisce)
 LOUDNESS_MATCH = True            # time corti: volume costante (il pettine alzerebbe il volume e il limiter lavorerebbe)
 RELEASE_RT60_S = 2.0             # release REVERB: durata della coda del riverbero (secondi)
 RELEASE_GAIN = 1.0               # release REVERB: volume del riverbero
@@ -29,7 +29,9 @@ RELEASE_FEED_MS = 150            # release REVERB: per quanto l'eco continua a "
 # ---------------- ECHO / DELAY come sui DJM ----------------
 BEATS = (1 / 16, 1 / 8, 1 / 4, 1 / 2, 3 / 4, 1.0, 2.0, 4.0, 8.0, 16.0)   # tasti BEAT dei DJM (tasto SELEZIONE)
 LONG_FROM_MS, LONG_FULL_MS = 20, 60   # da 20 a 60 ms il volume costante sfuma: l'eco "a beat" non viene compensato
-LONG_HEADROOM = 0.3              # (la coda resta quando la musica si ferma), ma a LEVEL/DEPTH 100% tutto scende del 30%
+LONG_HEADROOM = 0.3              # (la coda resta quando la musica si ferma), ma salendo di LEVEL/DEPTH tutto scende un po'
+DRY_FROM = 0.5                   # LEVEL/DEPTH da cui l'originale sparisce: 100% = solo eco, come i DJM (1 = resta sempre)
+PREFILL = True                   # all'ON l'eco di quello che suonava c'è già, come il DJM-900; False = da zero (DJM-800)
 FADE_MS = 10                     # ON/OFF senza click: l'effetto entra ed esce in 10 ms
 WARM_MS = 150                    # dopo l'ON il volume costante si adatta in fretta (niente picco), poi torna lento
 FX_FREQ_HZ = (250, 2500)         # FX FREQUENCY (come il DJM-A9): confini delle bande LOW / MID / HI
@@ -49,43 +51,69 @@ DUB_GLIDE_MS = 120               # cambiando il time le ripetizioni scivolano di
 
 
 @njit(cache=True, fastmath=True, nogil=True)
-def echo_kernel(x, buf, st, target, fb, glide, damp, hp, hz):
+def echo_kernel(x, buf, st, target, fb, glide, damp, hp, hz, send, bass, ramp):
     """Echo con delay frazionario che scivola, coda smorzata (damp < 1) e taglio bassi sull'uscita.  x: (n, 2) -> wet (n, 2).
-    st = [indice scrittura, delay attuale (campioni), lp sx, lp dx]   hp = biquad (b0, b1, b2, a1, a2), hz = suo stato"""
+    send = quanto x entra nell'eco (0: restano solo le ripetizioni), bass = quanti bassi restano nell'uscita.
+    st = [indice scrittura, delay attuale (campioni), lp sx, lp dx, send, bass attuali]   hp = biquad (b0, b1, b2, a1, a2),
+    hz = suo stato"""
     n = x.shape[0]
     mask = buf.shape[1] - 1
-    w = int(st[0]); d = st[1]
+    w = int(st[0]); d = st[1]; s = st[4]; k = st[5]
     b0, b1, b2, a1, a2 = hp[0], hp[1], hp[2], hp[3], hp[4]
     wet = np.empty_like(x)
     for i in range(n):
         d += (target - d) * glide                      # il time scivola verso il nuovo valore
+        s += (send - s) * ramp; k += (bass - k) * ramp
         pos = w - d
         p0 = int(np.floor(pos)); frac = pos - p0
         for c in range(2):
             a = buf[c, p0 & mask]; b = buf[c, (p0 + 1) & mask]
             y = a + (b - a) * frac                     # lettura interpolata (niente scalini)
             st[2 + c] += damp * (y - st[2 + c])        # smorzamento: ogni ripetizione un po' più scura
-            buf[c, w & mask] = x[i, c] + fb * st[2 + c]
+            buf[c, w & mask] = x[i, c] * s + fb * st[2 + c]
             o = b0 * y + hz[c, 0]                      # passa-alto sull'eco: niente rimbombo sui bassi
             hz[c, 0] = b1 * y - a1 * o + hz[c, 1]
             hz[c, 1] = b2 * y - a2 * o
-            wet[i, c] = o
+            wet[i, c] = o + k * (y - o)
         w = (w + 1) & mask
-    st[0] = w; st[1] = d
+    st[0] = w; st[1] = d; st[4] = s; st[5] = k
     return wet
 
 
 @njit(cache=True, fastmath=True, nogil=True)
-def mix_kernel(x, wet, dry_gain, wet_gain):
-    """out = x * dry_gain + wet * wet_gain, più le energie medie di x e out (per il volume costante)."""
+def feed_kernel(x, buf, st):
+    """Effetto spento: x entra soltanto nella linea di ritardo, così all'ON l'eco è già pronta."""
+    mask = buf.shape[1] - 1
+    w = int(st[0])
+    for i in range(x.shape[0]):
+        for c in range(2):
+            buf[c, w] = x[i, c]
+        w = (w + 1) & mask
+    st[0] = w
+
+
+@njit(cache=True, fastmath=True, nogil=True)
+def mix_kernel(x, wet, d0, d1, w0, w1):
+    """out = x * d + wet * w, con i guadagni che lungo il blocco vanno da d0 a d1 e da w0 a w1 (niente scalini)."""
     out = np.empty_like(x)
+    n = x.shape[0]
+    for i in range(n):
+        r = (i + 1) / n
+        d = d0 + (d1 - d0) * r; w = w0 + (w1 - w0) * r
+        for c in range(2):
+            out[i, c] = x[i, c] * d + wet[i, c] * w
+    return out
+
+
+@njit(cache=True, fastmath=True, nogil=True)
+def energy_kernel(x, wet, d, w):
+    """Energie medie di x e di x * d + wet * w (per il volume costante)."""
     e_x = 0.0; e_out = 0.0
     for i in range(x.shape[0]):
         for c in range(2):
-            o = x[i, c] * dry_gain + wet[i, c] * wet_gain
-            out[i, c] = o
+            o = x[i, c] * d + wet[i, c] * w
             e_x += x[i, c] * x[i, c]; e_out += o * o
-    return out, e_x / x.size, e_out / x.size
+    return e_x / x.size, e_out / x.size
 
 
 @njit(cache=True, fastmath=True, nogil=True)
@@ -392,12 +420,12 @@ class Effect:
 
 class Echo(Effect):
     """ECHO dei DJM (Beat FX): ripetizioni che si attenuano, TIME 1-4000 ms o BEAT 1/16-16, LEVEL/DEPTH = quanto eco.
-    Come sul DJM (misurato, vedi FEEDBACK) l'originale resta e le ripetizioni si sommano, a 1 ms (pettine metallico
-    dei build-up) come a beat; a time corti volume costante. Delay frazionario con glide, taglio bassi, release con
-    riverbero."""
+    Come sui DJM fino a metà corsa l'originale resta e le ripetizioni si sommano (misurato, vedi FEEDBACK), a 1 ms
+    (pettine metallico dei build-up) come a beat; da lì in su l'originale sparisce (DRY_FROM). A time corti volume
+    costante. Delay frazionario con glide, taglio bassi, release: riverbero, coda dell'eco o taglio netto."""
     name = "ECHO"
     hint = "ECHO (DJM Beat FX): TIME from 1 ms (rekordbox: from 10) to 4000 ms or BEAT; SHIFT+SELECT from 1/16 = 1 ms"
-    releases = ("reverb", "cut")
+    releases = ("reverb", "cut", "tail")
     bands = True
     min_time_step = True         # BEAT ◀ da 1/16 = 1 ms (il build-up di Garrix: 1/16 e poi 1 ms di colpo)
     feedback, wet_max = FEEDBACK, WET_MAX
@@ -406,14 +434,17 @@ class Echo(Effect):
         super().__init__(sr)
         size = 1 << int(np.ceil(np.log2(self.time_range[1] * sr / 1000 + 4)))   # buffer circolare (potenza di 2)
         self.buf = np.zeros((2, size), dtype=np.float32)
-        self.st = np.zeros(4)
+        self.st = np.zeros(6)
         self.hp, self.hz = highpass(WET_LOWCUT_HZ, sr), np.zeros((2, 2))
         self.glide = 1 - np.exp(-1000 / (GLIDE_MS * sr)) if GLIDE_MS > 0 else 1.0
         self.damp = 1 - np.exp(-2 * np.pi * DAMP_HZ / sr) if DAMP_HZ > 0 else 1.0   # 1 = nessuno smorzamento
+        self.ramp = 1 - np.exp(-1000 / (4 * sr))
         self.wet_g = self.wet_max           # volume delle ripetizioni a LEVEL/DEPTH 100% (in uso: scende a time lunghi)
         self.e_in = self.e_out = 1e-6       # energie medie (per il volume costante)
         self.gain = 1.0
         self.reverb = Reverb(sr, RELEASE_RT60_S)
+        self.rev = 0                        # campioni di riverbero ancora da suonare
+        self.ring = False                   # release TAIL: nell'eco non entra più niente, le ripetizioni finiscono da sole
         self.rel_amp = 0.0                  # ampiezza dell'eco al momento del release
         self.rel_env = 0.0                  # inviluppo che fa sfumare l'eco dentro il riverbero
         self.rel_k = np.exp(-5000 / (RELEASE_FEED_MS * sr))
@@ -421,86 +452,97 @@ class Echo(Effect):
         self.m = 0.0                        # quanto effetto esce (ON/OFF in FADE_MS)...
         self.run = 0.0                      # ...e il LEVEL/DEPTH con cui esce (resta mentre sfuma allo spegnimento)
         self.fade = 1000 / (FADE_MS * sr)
+        self.g_dry, self.g_wet, self.g_rev = 1.0, 0.0, 0.0   # guadagni a fine blocco: originale, eco, eco nel riverbero
         self.warm = 0                       # campioni di adattamento veloce rimasti (dopo l'ON)
-        self.cold = True                    # in pausa i buffer non si aggiornano: azzerarli prima di ripartire
+        self.cold = True                    # spento e fermo: alla prossima accensione si riparte da capo
 
     def release(self, level, mode):
-        """REVERB: l'originale torna pieno subito, l'eco sfuma in un riverbero.  CUT: l'effetto esce in FADE_MS."""
-        if mode == "reverb" and level > 0:
-            self.rel_amp = level * self.wet_g * self.gain
+        """REVERB: l'originale torna pieno, l'eco sfuma in un riverbero.  TAIL: l'originale torna pieno e le ripetizioni
+        finiscono da sole, come sui DJM.  CUT: l'effetto esce in FADE_MS."""
+        self.ring = mode == "tail" and level > 0
+        self.rel_env = 0.0
+        self.rel_amp = self.run * self.wet_g * self.gain if mode != "cut" and level > 0 else 0.0
+        if self.ring:
+            self.tail = int(self.st[1] + 0.3 * self.sr)   # almeno un giro: la prossima ripetizione può non essere uscita
+        elif self.rel_amp > 0:
             self.rel_env = 1.0
-            self.tail = int(RELEASE_RT60_S * 1.5 * self.sr)
-            self.m = 0.0
-        elif mode == "cut":
-            self.tail = 0
+            self.tail = self.rev = int(RELEASE_RT60_S * 1.5 * self.sr)
+        else:
+            self.tail = self.rev = 0
 
     def process(self, x, level, time, send=False, bands=None, tone=0.0):
         on = level > 0
-        if on:
-            self.run = level
-        if not on and self.m <= 0 and self.tail <= 0:   # spento: nessun calcolo
-            self.gain, self.run = 1.0, 0.0
-            self.cold = True
+        n = len(x)
+        if not on and self.m <= 0 and self.tail <= 0:   # spento: nessun calcolo, la musica entra solo nel ritardo
+            if not self.cold:
+                self.buf[:] = 0.0; self.hz[:] = 0.0; self.st[2:] = 0.0   # via le ripetizioni rimaste
+                self.gain, self.run, self.ring = 1.0, 0.0, False
+                self.g_dry, self.g_wet, self.g_rev = 1.0, 0.0, 0.0
+                self.cold = True
+            if PREFILL:
+                feed_kernel(np.ascontiguousarray(self.band.split(x, bands)[0], dtype=np.float32), self.buf, self.st)
             return x
         lo, hi = self.time_range
         t = min(max(time, lo), hi)
         target = float(round(t * self.sr / 1000))   # campioni interi: tra due campioni ogni ripetizione perde acuti
         if self.cold:
-            self.buf[:] = 0.0; self.hz[:] = 0.0
-            self.st[1] = target; self.st[2:] = 0.0
-            self.band.reset(bands)
+            self.st[1], self.st[4] = target, 1.0
+            if not PREFILL:
+                self.band.reset(bands)
             self.e_in = self.e_out = 1e-9
             self.warm = int(WARM_MS * self.sr / 1000)
             self.cold = False
         x = np.ascontiguousarray(x, dtype=np.float32)
         xs, rest = self.band.split(x, bands)      # FX FREQUENCY: elabora solo le bande scelte
-        wet = echo_kernel(xs, self.buf, self.st, target, self.feedback, self.glide, self.damp, self.hp, self.hz)
-        n, m0 = len(x), self.m
-        self.m = min(1.0, m0 + n * self.fade) if on else max(0.0, m0 - n * self.fade)
-        lv = self.run if self.m > 0 or m0 > 0 else 0.0
-        if lv > 0:
-            # Come il LEVEL/DEPTH dei DJM: l'originale resta pieno e le ripetizioni salgono (100% = forti quanto lui).
-            # w: 0 = time corti (pettine: volume costante), 1 = eco "a beat" (niente compensazione, se no la coda si
-            # abbassa: a LEVEL/DEPTH alto tutto scende un po' per fare spazio alle ripetizioni), in mezzo una via di mezzo.
-            w = min(1.0, max(0.0, (t - LONG_FROM_MS) / (LONG_FULL_MS - LONG_FROM_MS)))
-            h = 1.0 - LONG_HEADROOM * lv * w
-            self.wet_g = h * self.wet_max
-            out, e_x, e_out = mix_kernel(xs, wet, h, lv * self.wet_g)
-            if LOUDNESS_MATCH:
-                # Volume costante: confronta l'energia media (≈0,3 s) con e senza effetto e compensa (solo in giù).
-                fast = self.warm > 0                # subito dopo l'ON: medie corte, niente picco di volume
-                a = np.exp(-n / ((0.03 if fast else 0.3) * self.sr))
-                self.e_in = a * self.e_in + (1 - a) * e_x
-                self.e_out = a * self.e_out + (1 - a) * e_out
-                g = min(1.0, max(0.25, np.sqrt(self.e_in / max(self.e_out, 1e-9))))
-                g = 1.0 + (g - 1.0) * (1.0 - w)    # eco a beat: niente compensazione, se no la coda si abbassa
-                self.gain += (g - self.gain) * (0.3 if fast else 0.05)
-                self.warm -= n
-            gain = self.gain if LOUDNESS_MATCH else 1.0
-            if self.m < 1.0 or m0 < 1.0:          # ON/OFF: dissolvenza con l'originale (niente click)
-                r = np.linspace(m0, self.m, n + 1, dtype=np.float32)[1:, None]
-                out = xs + r * (out * np.float32(gain) - xs)
-                gain = 1.0
-        else:
-            self.gain = 1.0
-            out, gain = xs, 1.0
+        m0 = self.m
+        if on:                                    # LEVEL/DEPTH scivola: niente scatti con un clic sulla barra
+            step = n * self.fade
+            self.run = min(max(level, self.run - step), self.run + step) if m0 > 0 else level
+        self.m = m = min(1.0, m0 + n * self.fade) if on else max(0.0, m0 - n * self.fade)
+        # LEVEL/DEPTH dei DJM: fino a DRY_FROM l'originale resta pieno e le ripetizioni salgono, da lì in su l'originale
+        # sparisce (100% = solo eco) e i suoi bassi passano all'eco. Seno e coseno: a metà strada il volume non cala.
+        lv = self.run
+        q = 0.5 * np.pi * max(0.0, lv - DRY_FROM) / (1.0 - DRY_FROM) if DRY_FROM < 1 else 0.0
+        dry, bass = np.cos(q), np.sin(q)
+        wet = echo_kernel(xs, self.buf, self.st, target, self.feedback, self.glide, self.damp, self.hp, self.hz,
+                          1.0 if on or not self.ring else 0.0, m * bass, self.ramp)
+        # w: 0 = time corti (pettine: volume costante), 1 = eco "a beat" (niente compensazione, se no la coda si
+        # abbassa: a LEVEL/DEPTH alto tutto scende un po' per fare spazio a quello che si somma), in mezzo una via di mezzo.
+        w = min(1.0, max(0.0, (t - LONG_FROM_MS) / (LONG_FULL_MS - LONG_FROM_MS)))
+        h = 1.0 - lv * (LONG_HEADROOM * dry + self.feedback ** 2 * (1.0 - dry)) * w
+        self.wet_g = h * self.wet_max
+        if LOUDNESS_MATCH and (m > 0 or m0 > 0):
+            # Volume costante: confronta l'energia media (≈0,3 s) con e senza effetto e compensa (solo in giù).
+            e_x, e_out = energy_kernel(xs, wet, h * dry, lv * self.wet_g)
+            fast = self.warm > 0                # subito dopo l'ON: medie corte, niente picco di volume
+            a = np.exp(-n / ((0.03 if fast else 0.3) * self.sr))
+            self.e_in = a * self.e_in + (1 - a) * e_x
+            self.e_out = a * self.e_out + (1 - a) * e_out
+            g = min(1.0, max(0.25, np.sqrt(self.e_in / max(self.e_out, 1e-9))))
+            g = 1.0 + (g - 1.0) * (1.0 - w)    # eco a beat: niente compensazione, se no la coda si abbassa
+            self.gain += (g - self.gain) * (0.3 if fast else 0.05)
+            self.warm -= n
+        # ON/OFF in dissolvenza con l'originale; allo spegnimento l'eco resta (TAIL) o sfuma in RELEASE_FEED_MS (REVERB)
+        self.rel_env *= self.rel_k ** n
+        rel = (1.0 - m) * self.rel_amp * (1.0 if self.ring else self.rel_env)
+        d0, w0, r0 = self.g_dry, self.g_wet, self.g_rev
+        self.g_dry = 1.0 + m * (h * dry * self.gain - 1.0)
+        self.g_wet = m * lv * self.wet_g * self.gain + rel
+        out = mix_kernel(xs, wet, d0, self.g_dry, w0, self.g_wet)
         if rest is not None:                      # bande non scelte: passano pulite
-            out = out * np.float32(gain) + rest
-            gain = 1.0
-        if self.tail > 0:
-            # RELEASE: l'eco sfuma (RELEASE_FEED_MS) e intanto riempie il riverbero, che decade da solo.
-            # Se l'effetto si riaccende durante la coda, l'eco smette di alimentarla e il riverbero finisce di sfumare.
-            if on:
-                self.rel_env = 0.0
-            env = self.rel_env * self.rel_k ** np.arange(1, n + 1)
-            self.rel_env = float(env[-1])
-            fade = (wet * (self.rel_amp * env)[:, None]).astype(np.float32)
-            out = out * gain + fade + self.reverb.process(fade) * (RELEASE_GAIN * REV_MAKEUP)
-            gain = 1.0
-            self.tail -= n
-        if out is x:
-            out = out.copy()
-        return limit_kernel(out, gain, 0.8)       # out è un array nuovo: x non viene toccato
+            out += rest
+        if self.rev > 0:
+            # REVERB: l'eco che sfuma riempie il riverbero, che poi decade da solo (anche se l'effetto si riaccende).
+            self.g_rev = 0.0 if self.ring else rel if on else self.g_wet
+            out += self.reverb.process(mix_kernel(xs, wet, 0.0, 0.0, r0, self.g_rev)) * np.float32(RELEASE_GAIN * REV_MAKEUP)
+            self.rev -= n
+        if self.ring and on and m >= 1:
+            self.ring, self.tail = False, 0
+        if self.ring and max(abs(wet.max()), abs(wet.min())) * self.g_wet > 1e-3:   # -60 dB: sotto non si sente
+            self.tail = int(target + 0.3 * self.sr)
+        elif self.tail > 0:
+            self.tail = max(self.tail - n, self.rev)
+        return limit_kernel(out, 1.0, 0.8)        # out è un array nuovo: x non viene toccato
 
 
 class Delay(Echo):
@@ -647,6 +689,7 @@ def warm_up():
     for cls in EFFECTS.values():
         fx = cls(44100)
         t = cls.time_default
+        fx.process(x, 0.0, t, False, (True, False, True), 0.5)
         fx.process(x, cls.level_range[1], t, True, (True, False, True), 0.5)
         fx.release(1.0, cls.releases[0])
         fx.process(x, 0.0, t, False, (True, True, True), 0.0)
