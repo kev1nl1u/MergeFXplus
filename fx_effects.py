@@ -444,7 +444,7 @@ class Echo(Effect):
             return x
         lo, hi = self.time_range
         t = min(max(time, lo), hi)
-        target = t * self.sr / 1000
+        target = float(round(t * self.sr / 1000))   # campioni interi: tra due campioni ogni ripetizione perde acuti
         if self.cold:
             self.buf[:] = 0.0; self.hz[:] = 0.0
             self.st[1] = target; self.st[2:] = 0.0
@@ -569,7 +569,7 @@ class DubEcho(Effect):
         dub_kernel(x, out, self.buf, self.st, target, fb, self.glide, 1.0 if send else 0.0, self.send_a,
                    self.damp, self.hp, self.hz, DUB_WET)
         if send or self.st[2] > 1e-3 or self.st[5] > 1e-3:   # -60 dB: sotto non si sente
-            self.tail = int(0.3 * self.sr)
+            self.tail = int(target + 0.3 * self.sr)
         else:
             self.tail -= len(x)
         return limit_kernel(out, 1.0, 0.8)
