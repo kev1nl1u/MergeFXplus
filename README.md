@@ -333,7 +333,7 @@ click now and then ([why](#the-mergefx-audio-driver)); if you use the driver, yo
   ```
   python MergeFX+.py                 # window (with a console: useful to see errors)
   python MergeFX+.py flx6            # force the FLX6 output (WASAPI shared, 4 channels, 44.1 kHz)
-  python MergeFX+.py pc              # force the PC Realtek speakers (WASAPI exclusive)
+  python MergeFX+.py pc              # force the PC Realtek speakers (WASAPI shared; exclusive only with VB-CABLE)
   python MergeFX+.py --no-rekordbox  # don't open rekordbox (it still follows it if you open it yourself)
   python MergeFX+.py --list          # list the audio devices
   python MergeFX+.py --selftest x.txt  # check imports, effects, audio and MIDI libraries (used by the build)
@@ -344,8 +344,8 @@ click now and then ([why](#the-mergefx-audio-driver)); if you use the driver, yo
 - For the X-PAD: your own sounds in `%APPDATA%\MergeFX+\samples` (they reload by themselves).
 - Errors end up in `%APPDATA%\MergeFX+\MergeFX+.log`; what rekordbox asks the audio driver, in `driver.log` next to it.
 
-Added latency, shown next to the AUDIO light: ~48 ms (FLX6, WASAPI shared) / ~36 ms (PC audio) with VB-CABLE; about
-17 / 13 ms less with the MergeFX+ driver (computed, not yet measured on a real FLX6).
+Added latency, shown next to the AUDIO light: about 31 ms with the MergeFX+ driver, on both outputs (computed, not yet
+measured); with VB-CABLE ~48 ms (FLX6, WASAPI shared) / ~36 ms (PC audio, WASAPI exclusive).
 
 ## Parameters
 
@@ -396,7 +396,7 @@ Audio and controller, at the top of `fx_engine.py`:
 
 | Parameter | Default | Effect |
 |---|---|---|
-| `OUTPUTS` | flx6, pc | selectable outputs (device, host API, channels, exclusive, sample rate with VB-CABLE: with the driver it's always 44.1 kHz) |
+| `OUTPUTS` | flx6, pc | selectable outputs (device, host API, channels; only with VB-CABLE: exclusive, sample rate. With the driver it's always shared at 44.1 kHz) |
 | `BLOCK` | 128 | samples per block (~2.9 ms) |
 | `DRIVER_GONE_S` | 2 | driver silent for this long: rekordbox was closed or uses another device (back to waiting, or to VB-CABLE) |
 | `IN_CHANNELS` | 4 | channels read from VB-CABLE: 1/2 master, 3/4 rekordbox headphones (a 2-channel cable also works: headphones = master) |

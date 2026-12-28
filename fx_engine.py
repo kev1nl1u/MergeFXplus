@@ -29,7 +29,7 @@ IN_API = "Windows WDM-KS"        # cavo virtuale (VB-CABLE): si usa solo se reko
 IN_DEV = "CABLE Output"          # lato "uscita" del cavo virtuale (rekordbox scrive su "CABLE In 16ch")
 IN_CHANNELS = 4                  # dal cavo: 1/2 master, 3/4 cuffie di rekordbox (Headphones Output = canali 3/4)
 OUTPUTS = {
-    # nome: (etichetta, parte del nome dispositivo, host API, canali, WASAPI esclusivo, frequenza con il cavo)
+    # nome: (etichetta, parte del nome dispositivo, host API, canali; solo con il cavo: WASAPI esclusivo, frequenza)
     "flx6": ("DDJ-FLX6", "DDJ-FLX6", "Windows WASAPI", 4, False, 44100),   # FLX6: solo condiviso 4 canali 44,1 kHz
     "pc":   ("PC AUDIO", "Realtek", "Windows WASAPI", 2, True, 48000),     # casse del PC: esclusivo 48 kHz
 }
@@ -501,21 +501,21 @@ class AudioEngine:
             if cable:
                 self._open_cable(cable[0], i_out, exclusive)
             else:
-                self._open_driver(i_out, exclusive)
+                self._open_driver(i_out)
             self._ok_since = self._t_in = time.monotonic()
             self.state = "ok"
         except Exception as e:
             self._close_streams()
             self._fail(str(e) or type(e).__name__)
 
-    def _open_driver(self, i_out, exclusive):
-        """Un solo stream, l'uscita: il suo callback chiede i blocchi al driver."""
-        so, exclusive = self._open_output(i_out, exclusive, self._driver_cb)
+    def _open_driver(self, i_out):
+        """Un solo stream, l'uscita: il suo callback chiede i blocchi al driver. Sempre dal mixer di Windows: in
+        esclusivo una Realtek a 44,1 kHz chiede solo due blocchi su tre, e il suono esce distorto."""
+        so = self._open_output(i_out, self._driver_cb)
         self._streams = (so,)
-        self._shared, self._out_s = not exclusive, so.latency + (0 if exclusive else ENGINE_S)
         so.start()                               # in silenzio finché il driver non ha pronto il primo suono
-        ready = (4 if exclusive else 3) * BLOCK  # da tenere pronto: in esclusivo il buffer dell'uscita è più corto
-        self.driver.attach(ready, round(self._out_s * self._sr))
+        ready = 3 * BLOCK                        # da tenere pronto
+        self.driver.attach(ready, round((so.latency + ENGINE_S) * self._sr))
         self.latency_ms = (so.latency + ready / self._sr) * 1000
         self.route = f"rekordbox ({fx_asio.NAME} driver)  ->  {sd.query_devices(i_out)['name']}"
 
@@ -526,7 +526,7 @@ class AudioEngine:
         self._blk_in = self._blk_out = BLOCK
         si = sd.InputStream(device=i_in, channels=self._in_ch, callback=self._in_cb, **self._stream_args())
         self._streams = (si,)
-        so, _ = self._open_output(i_out, exclusive, self._out_cb)
+        so = self._open_output(i_out, self._out_cb, exclusive)
         self._streams = (si, so)
         si.start(); so.start()
         self.latency_ms = (si.latency + so.latency + self._target() / self._sr) * 1000
@@ -535,16 +535,16 @@ class AudioEngine:
     def _stream_args(self):
         return dict(samplerate=self._sr, blocksize=BLOCK, dtype="float32", latency="low")
 
-    def _open_output(self, device, exclusive, callback):
-        """(stream, esclusivo). Se la scheda non accetta così (frequenza, o esclusivo vietato in Windows) si passa dal
-        mixer di Windows, che converte: più ritardo, ma suona."""
-        extra = sd.WasapiSettings(exclusive=True) if exclusive else None
+    def _open_output(self, device, callback, exclusive=False):
+        """Lo stream dell'uscita. Se il mixer di Windows lavora a un'altra frequenza, converte lui; ci si passa anche se
+        la scheda non accetta così, o se in Windows l'esclusivo è vietato: più ritardo, ma suona."""
         kw = dict(device=device, channels=self._out_ch, callback=callback, **self._stream_args())
-        try:
-            return sd.OutputStream(extra_settings=extra, **kw), exclusive
-        except sd.PortAudioError:
-            traceback.print_exc()
-            return sd.OutputStream(extra_settings=sd.WasapiSettings(auto_convert=True), **kw), False
+        if exclusive or sd.query_devices(device)["default_samplerate"] == self._sr:
+            try:
+                return sd.OutputStream(extra_settings=sd.WasapiSettings(exclusive=True) if exclusive else None, **kw)
+            except sd.PortAudioError:
+                traceback.print_exc()
+        return sd.OutputStream(extra_settings=sd.WasapiSettings(auto_convert=True), **kw)
 
     def _fail(self, msg):
         self.error = msg
@@ -625,14 +625,10 @@ class AudioEngine:
         """Uscita con il driver MergeFX+: chiede a rekordbox il prossimo blocco."""
         self._t_in = now = time.monotonic()
         d = self.driver
-        if self._shared:                         # suono già dato a Windows: si può aspettare rekordbox finché non finisce
-            left = t.outputBufferDacTime - t.currentTime
-            wait, heard = min(0.010, left - 0.003), now + left + ENGINE_S
-        else:
-            wait, heard = 0.0015, now + self._out_s
+        left = t.outputBufferDacTime - t.currentTime  # suono già dato a Windows: finché dura si aspetta rekordbox
         if not self._playing:
             self._playing = d.full
-        x = d.take(frames, wait) if self._playing else None
+        x = d.take(frames, min(0.010, left - 0.003)) if self._playing else None
         if x is None:
             outdata[:] = 0
             if self._playing and d.running:      # rekordbox in ritardo: da adesso più suono pronto
@@ -640,7 +636,7 @@ class AudioEngine:
                 self.latency_ms += d.more(BLOCK, self._sr // 33) / self._sr * 1000
             self._playing = False
             return
-        outdata[:] = self._render(x, heard)
+        outdata[:] = self._render(x, now + left + ENGINE_S)
         self.peak_out = max(self.peak_out, float(np.abs(outdata).max()))
 
     def _in_cb(self, indata, frames, t, status):
