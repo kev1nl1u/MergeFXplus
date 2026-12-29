@@ -33,7 +33,6 @@ OUTPUTS = {
     "flx6": ("DDJ-FLX6", "DDJ-FLX6", "Windows WASAPI", 4, False, 44100),   # FLX6: solo condiviso 4 canali 44,1 kHz
     "pc":   ("PC AUDIO", "Realtek", "Windows WASAPI", 2, True, 48000),     # casse del PC: esclusivo 48 kHz
 }
-HEADPHONES_FALLBACK = True       # FLX6: finché da rekordbox non arriva niente sui canali cuffie (3/4), in cuffia il master
 RETRY_S = 5                      # dispositivo assente / audio fermo: riprova ogni RETRY_S secondi
 STALL_S = 1.5                    # nessun blocco per STALL_S secondi = audio fermo
 
@@ -350,7 +349,7 @@ class AudioEngine:
         self.profile = None
         self.state, self.error, self.fx_error = "stop", "", ""
         self.route = ""                       # nomi dei dispositivi aperti
-        self.hp_live = False                  # FLX6: cuffie di rekordbox in arrivo (3/4), altrimenti il master
+        self.hp_live = False                  # FLX6: dalle cuffie di rekordbox (3/4) è arrivato qualcosa (per la GUI)
         self._in_ch = self._out_ch = 2
         self.latency_ms = 0.0
         self.peak_in = self.peak_out = 0.0    # picchi dall'ultima lettura (li azzera la GUI)
@@ -494,7 +493,7 @@ class AudioEngine:
             self.tracker.reset(sr)
             self._clock, self._mark = 0, None
             self._in_ch, self._out_ch, self._sr = cable[1] if cable else fx_asio.CHANNELS, out_ch, sr
-            self.hp_live = False                 # cuffie di rekordbox arrivate (3/4): da lì seguono il CUE
+            self.hp_live = False
             self._playing = False
             self.drops = self.underruns = 0
             self._t_in = time.monotonic()
@@ -612,11 +611,11 @@ class AudioEngine:
         out[:, :2] = x
         if self._out_ch >= 4:                    # FLX6: canali 3/4 = cuffie
             if self._in_ch >= 4:
-                hp = indata[:, 2:4]              # cuffie di rekordbox (CUE / MIX), senza gli effetti del master
+                hp = indata[:, 2:4]              # cuffie di rekordbox (CUE / MIX): zero = nessun canale in CUE
                 if not self.hp_live and hp.any():
                     self.hp_live = True
-                out[:, 2:4] = hp if self.hp_live or not HEADPHONES_FALLBACK else out[:, :2]
-            elif HEADPHONES_FALLBACK:
+                out[:, 2:4] = hp
+            else:                                # cavo a 2 canali: niente cuffie da rekordbox, il master
                 out[:, 2:4] = out[:, :2]
         self.peak_in = max(self.peak_in, float(np.abs(indata[:, :2]).max()))
         return out

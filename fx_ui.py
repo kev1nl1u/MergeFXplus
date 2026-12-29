@@ -1108,7 +1108,7 @@ class App:
         route = f"{e.route}   ·   " if e.state == "ok" else ""
         if e.state == "ok" and OUTPUTS[e.profile][3] >= 4:                  # FLX6: da dove arrivano le cuffie
             route += ("headphones: rekordbox CUE   ·   " if e.hp_live else
-                      "headphones: master (rekordbox: Headphones Output -> channels 3/4)   ·   ")
+                      "headphones: nothing from rekordbox yet (Headphones Output -> channels 3/4)   ·   ")
         return f"AUDIO: {route}click to restart (e.g. after restarting rekordbox)"
 
     # ---- comandi ----

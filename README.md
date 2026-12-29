@@ -400,7 +400,6 @@ Audio and controller, at the top of `fx_engine.py`:
 | `BLOCK` | 128 | samples per block (~2.9 ms) |
 | `DRIVER_GONE_S` | 2 | driver silent for this long: rekordbox was closed or uses another device (back to waiting, or to VB-CABLE) |
 | `IN_CHANNELS` | 4 | channels read from VB-CABLE: 1/2 master, 3/4 rekordbox headphones (a 2-channel cable also works: headphones = master) |
-| `HEADPHONES_FALLBACK` | True | FLX6: until rekordbox sends something on the headphone channels (3/4), the headphones get the master |
 | `LEVEL_TURNS` | 0.5 | knob turns for 0 → 100% (TIME FX; FILTER: from the center to one end); SHIFT: 1 turn = the whole TIME |
 | `HOLD_S` | 0.3 | DUB ECHO: ON held longer than this = send only while pressed |
 | `CENTER_DETENT` | 0.03 | FILTER: dead zone in the middle of the knob (3% of the travel ≈ 5°) |
@@ -508,11 +507,11 @@ MergeFX+ was born. Profile: `mapping\apply.ps1 -Profile time-knob`.
   what the driver answered: attach it to an [issue](https://github.com/kev1nl1u/MergeFXplus/issues).
 - **rekordbox doesn't open** → red REKORDBOX light "NOT FOUND": it isn't in `Program Files\rekordbox\<version>`;
   open it by hand (MergeFX+ follows it anyway).
-- **The headphones always play the master / CUE doesn't work** → in rekordbox set Headphones Output to channels
-  **3 / 4** (see [rekordbox audio settings](#rekordbox-audio-settings)). Until something arrives on those channels,
-  MergeFX+ puts the master in the headphones, so they're never silent; hover the AUDIO light to see where
-  the headphones come from ("headphones: rekordbox CUE" or "headphones: master"). The headphone mix is rekordbox's,
-  so the master you hear there doesn't have the MergeFX+ effects.
+- **CUE doesn't work in the headphones** → in rekordbox set Headphones Output to channels **3 / 4** (see
+  [rekordbox audio settings](#rekordbox-audio-settings)); hover the AUDIO light to see if anything has arrived from
+  them ("headphones: rekordbox CUE" or "headphones: nothing from rekordbox yet"). MergeFX+ passes those channels on as
+  they are, so with no channel in CUE they're silent: to hear the master too, effects included, use MASTER CUE and the
+  headphones MIX knob on the FLX6.
 - **Small clicks with the MergeFX+ driver** (the UNDERRUNS counter at the bottom right goes up) → rekordbox was late with
   a block, usually because the PC is busy. Each time, MergeFX+ keeps a little more sound ready (3 ms more delay, up to
   30 ms of sound), so it should stop by itself.
